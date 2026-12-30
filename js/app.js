@@ -226,7 +226,7 @@ function enterStep(stepName) {
     state.activeVessel = state.recipe.glass;
     state.strainProgress = 0;
     renderer.resetVesselParticles();
-    if (state.recipe.glass !== 'coupe') {
+    if (!['coupe', 'margarita', 'martini'].includes(state.recipe.glass)) {
       const serveIceCount = state.recipe.glass === 'rocks' ? 4 : 6;
       for (let i = 0; i < serveIceCount; i++) {
         renderer.spawnIceCube(state.activeVessel, i);
@@ -257,6 +257,7 @@ function enterStep(stepName) {
 }
 
 function renderStepper() {
+  if (!els.stepper) return;
   const currIdx = state.stepsOrder.indexOf(state.step);
   els.stepper.innerHTML = state.stepsOrder
     .map((s, idx) => {
@@ -304,7 +305,7 @@ function updateTelemetry() {
 function addOneIce() {
   if (state.step !== 'ice') return;
   if (state.iceTongs.reloading) return;
-  if (state.iceCount >= state.recipe.targetIce + 3) {
+  if (state.iceCount >= state.recipe.targetIce + 5) {
     showToast('杯中老冰已经装满啦');
     return;
   }
@@ -630,17 +631,14 @@ function computeFinalScore() {
    ============================================================ */
 function renderDock() {
   const r = state.recipe;
+  els.dock.classList.toggle('pill-mode', state.step === 'ice');
 
   if (state.step === 'ice') {
-    const ready = state.iceCount >= Math.min(2, r.targetIce);
+    const ready = state.iceCount >= Math.min(3, r.targetIce);
     els.dock.innerHTML = `
-      <div class="dock-header">
-        <span class="dock-title">壹 · 冰夹入冰</span>
-        <span class="dock-sub">在画面下拉松手或点击下方按钮（建议 ${r.targetIce} 颗）</span>
-      </div>
       <div class="btn-row">
-        <button id="btn-add-ice" class="btn-secondary" type="button">松开冰夹投入老冰</button>
-        <button id="btn-ice-next" class="btn-primary" type="button" ${ready ? '' : 'disabled'}>下一步 · 量酒 →</button>
+        <button id="btn-add-ice" class="btn-secondary" type="button">投冰</button>
+        <button id="btn-ice-next" class="btn-primary" type="button" ${ready ? '' : 'disabled'}>下一步</button>
       </div>
     `;
     document.getElementById('btn-add-ice').addEventListener('click', addOneIce);
@@ -664,7 +662,7 @@ function renderDock() {
         return `
           <button class="bottle-chip ${active ? 'active' : ''} ${done ? 'done' : ''}" data-jidx="${idx}" type="button">
             <span class="bottle-name"><i class="bottle-dot" style="background:${info.hex}"></i>${info.name}</span>
-            <span class="bottle-target">${done ? '✓ 已注入' : `${s.amount}ml · ${mlToOz(s.amount)}oz`}</span>
+            <span class="bottle-target">${done ? '✓ 完成' : `${s.amount}ml`}</span>
           </button>
         `;
       })
@@ -680,15 +678,15 @@ function renderDock() {
         ${
           hasLiquid
             ? `
-          <button id="btn-jigger-reset" class="btn-secondary" style="flex:0.42" type="button">重来</button>
-          <button id="btn-jigger-tip" class="btn-primary" type="button">倾倒入${state.activeVessel === 'shaker' ? '摇酒壶' : '酒杯'} (${j.currentMl.toFixed(0)}ml)</button>
+          <button id="btn-jigger-reset" class="btn-ghost-link" type="button">重倒</button>
+          <button id="btn-jigger-tip" class="btn-primary" type="button">注入${state.activeVessel === 'shaker' ? '摇壶' : '酒杯'} · ${j.currentMl.toFixed(0)}ml</button>
         `
             : isCitrusSqueezeIngredient(j.ingredient)
             ? `
-          <button id="btn-jigger-pour" class="btn-hold" type="button">按住下压不锈钢榨汁器 · 鲜榨${j.ingredient === 'lemon_juice' ? '黄柠檬' : '青柠'}</button>
+          <button id="btn-jigger-pour" class="btn-hold" type="button">按住鲜榨 · ${j.ingredient === 'lemon_juice' ? '黄柠檬' : '青柠'}</button>
         `
             : `
-          <button id="btn-jigger-pour" class="btn-hold" type="button">按住倒入盎司杯 · ${ing ? ing.name : ''}</button>
+          <button id="btn-jigger-pour" class="btn-hold" type="button">按住量酒 · ${ing ? ing.name : ''}</button>
         `
         }
       </div>
@@ -726,13 +724,9 @@ function renderDock() {
 
   if (state.step === 'shake') {
     els.dock.innerHTML = `
-      <div class="dock-header">
-        <span class="dock-title">叁 · 摇和降温发泡</span>
-        <span class="dock-sub">上下轻滑画面或按住辅助摇壶</span>
-      </div>
       <div class="meter-track"><div class="meter-fill" id="shake-meter-fill" style="width:${state.shakeProgress}%"></div></div>
       <div class="btn-row">
-        <button id="btn-hold-shake" class="btn-hold" type="button">按住节奏摇壶</button>
+        <button id="btn-hold-shake" class="btn-hold" type="button">按住摇和 · Shake</button>
       </div>
     `;
     const btn = document.getElementById('btn-hold-shake');
@@ -753,13 +747,9 @@ function renderDock() {
 
   if (state.step === 'stir') {
     els.dock.innerHTML = `
-      <div class="dock-header">
-        <span class="dock-title">叁 · 吧勺轻柔搅拌</span>
-        <span class="dock-sub">在杯口画圈或按住搅拌，保持酒体澄澈</span>
-      </div>
       <div class="meter-track"><div class="meter-fill" id="stir-meter-fill" style="width:${state.stirProgress}%"></div></div>
       <div class="btn-row">
-        <button id="btn-hold-stir" class="btn-hold" type="button">按住顺时针轻搅</button>
+        <button id="btn-hold-stir" class="btn-hold" type="button">按住搅拌 · Stir</button>
       </div>
     `;
     const btn = document.getElementById('btn-hold-stir');
@@ -779,15 +769,10 @@ function renderDock() {
   }
 
   if (state.step === 'strain') {
-    const glassInfo = GLASSWARE[r.glass];
     els.dock.innerHTML = `
-      <div class="dock-header">
-        <span class="dock-title">肆 · 滤冰缓注 · ${glassInfo ? glassInfo.name : ''}</span>
-        <span class="dock-sub">按住滤冰器缓缓倒入预冷酒杯</span>
-      </div>
       <div class="meter-track"><div class="meter-fill" id="strain-meter-fill" style="width:${state.strainProgress}%"></div></div>
       <div class="btn-row">
-        <button id="btn-hold-strain" class="btn-hold" type="button">按住滤冰倒入酒杯</button>
+        <button id="btn-hold-strain" class="btn-hold" type="button">按住滤冰入杯</button>
       </div>
     `;
     const btn = document.getElementById('btn-hold-strain');
@@ -820,7 +805,7 @@ function renderDock() {
         return `
           <button class="bottle-chip ${active ? 'active' : ''} ${done ? 'done' : ''}" data-midx="${idx}" type="button">
             <span class="bottle-name"><i class="bottle-dot" style="background:${info.hex}"></i>${info.name}</span>
-            <span class="bottle-target">${done ? '✓ 已注入' : `${m.amount}ml`}</span>
+            <span class="bottle-target">${done ? '✓ 完成' : `${m.amount}ml`}</span>
           </button>
         `;
       })
@@ -830,7 +815,7 @@ function renderDock() {
       <div class="shelf-scroll">${chips}</div>
       <div class="meter-track"><div class="meter-fill" id="mixer-meter-fill" style="width:${pct}%"></div></div>
       <div class="btn-row">
-        <button id="btn-mixer-pour" class="btn-hold" type="button">按住贴壁缓注 · ${ing ? ing.name : ''}</button>
+        <button id="btn-mixer-pour" class="btn-hold" type="button">按住注入 · ${ing ? ing.name : ''}</button>
       </div>
     `;
     els.dock.querySelectorAll('.bottle-chip').forEach((el) => {
@@ -866,13 +851,9 @@ function renderDock() {
       .join('');
 
     els.dock.innerHTML = `
-      <div class="dock-header">
-        <span class="dock-title">伍 · 闻香与点睛装饰</span>
-        <span class="dock-sub">自由搭配或点选宜搭风味装饰</span>
-      </div>
       <div class="garnish-grid">${cards}</div>
       <div class="btn-row">
-        <button id="btn-finish-cocktail" class="btn-primary" type="button">完成今晚特调</button>
+        <button id="btn-finish-cocktail" class="btn-primary" type="button">完成特调</button>
       </div>
     `;
     els.dock.querySelectorAll('.garnish-card').forEach((el) => {
@@ -886,15 +867,34 @@ function renderDock() {
     const s = state.scoreData;
     els.dock.innerHTML = `
       <div class="score-summary">
-        <div class="score-rank-circle">${s.rank}</div>
+        <div class="score-grade-block">
+          <div class="score-rank-editorial">${s.rank}</div>
+          <div class="score-pts-sub">${s.total} PTS</div>
+        </div>
         <div class="score-metrics">
-          <div class="score-title">${s.title || r.name} · ${s.total} 分</div>
-          <div class="score-detail">控流精准 ${s.accuracy}% · 冰爽融合 ${s.chill}% · 颜值 ${s.garnishBonus}%</div>
+          <div class="score-title-row">
+            <span class="score-title">${s.title || r.name}</span>
+            <span class="score-en-tag">Tasting Note</span>
+          </div>
+          <div class="score-pills-row">
+            <div class="score-metric-col">
+              <div class="score-metric-head"><span>控流</span><strong>${s.accuracy}</strong></div>
+              <div class="score-mini-bar"><i style="width:${s.accuracy}%"></i></div>
+            </div>
+            <div class="score-metric-col">
+              <div class="score-metric-head"><span>冰爽</span><strong>${s.chill}</strong></div>
+              <div class="score-mini-bar"><i style="width:${s.chill}%"></i></div>
+            </div>
+            <div class="score-metric-col">
+              <div class="score-metric-head"><span>平衡</span><strong>${s.garnishBonus}</strong></div>
+              <div class="score-mini-bar"><i style="width:${s.garnishBonus}%"></i></div>
+            </div>
+          </div>
         </div>
       </div>
       <div class="btn-row">
-        <button id="btn-open-share" class="btn-primary" type="button">生成朋友圈手记海报</button>
-        <button id="btn-next-drink" class="btn-secondary" style="flex:0.56" type="button">换一杯</button>
+        <button id="btn-open-share" class="btn-primary" type="button">生成手记海报</button>
+        <button id="btn-next-drink" class="btn-secondary" style="flex:0.52" type="button">换一杯</button>
       </div>
     `;
     document.getElementById('btn-open-share').addEventListener('click', openShareModal);
@@ -904,10 +904,26 @@ function renderDock() {
 
 /* ============================================================
    Full-Screen Immersive Interactive 3D Coverflow Cocktail Menu
+   Continuous 1:1 drag-follow + flick momentum + silky spring physics + trackpad wheel
    ============================================================ */
 let activeMenuFilter = 'all';
 let menuActiveIdx = 0;
 let menuFilteredList = [...RECIPES];
+let menuCardNodes = [];
+
+// Continuous spring physics state
+let menuPos = 0;       // current floating-point card position
+let menuTarget = 0;    // target integer or dragged position
+let menuVel = 0;       // velocity for buttery spring physics
+let menuDragging = false;
+let menuDragStartX = 0;
+let menuDragStartPos = 0;
+let menuDragLastX = 0;
+let menuDragLastT = 0;
+let menuDragVx = 0;
+let menuDidDrag = false;
+let menuWheelTimer = null;
+let lastAmbientId = '';
 
 function openMenuModal() {
   els.menuModal.classList.remove('hidden');
@@ -922,40 +938,101 @@ function getFilteredRecipes() {
   });
 }
 
-function setMenuIndex(newIdx) {
-  if (!menuFilteredList.length) return;
-  menuActiveIdx = (newIdx + menuFilteredList.length) % menuFilteredList.length;
-  updateMenuCarouselState();
+function wrapDelta(i, pos, len) {
+  let d = i - pos;
+  if (len > 2) {
+    while (d > len / 2) d -= len;
+    while (d < -len / 2) d += len;
+  }
+  return d;
 }
 
-function updateMenuCarouselState() {
-  const activeRecipe = menuFilteredList[menuActiveIdx];
-  if (activeRecipe && els.menuAmbientBg) {
+function setMenuIndex(newIdx) {
+  const len = menuFilteredList.length;
+  if (!len) return;
+  const wrapped = ((newIdx % len) + len) % len;
+  // Shortest-path target adjustment so wrapping from last -> first glides smoothly!
+  const currWrapped = ((Math.round(menuTarget) % len) + len) % len;
+  let diff = wrapped - currWrapped;
+  if (len > 2) {
+    if (diff > len / 2) diff -= len;
+    if (diff < -len / 2) diff += len;
+  }
+  menuTarget = Math.round(menuTarget) + diff;
+  menuActiveIdx = wrapped;
+  syncMenuHighlights();
+}
+
+function syncMenuHighlights() {
+  const len = menuFilteredList.length;
+  if (!len) return;
+  const idx = ((menuActiveIdx % len) + len) % len;
+  const activeRecipe = menuFilteredList[idx];
+  if (activeRecipe && els.menuAmbientBg && lastAmbientId !== activeRecipe.id) {
+    lastAmbientId = activeRecipe.id;
     els.menuAmbientBg.style.backgroundImage = `url('${activeRecipe.image}')`;
   }
-
-  const cards = els.menuModalBody.querySelectorAll('.gallery-card');
-  const len = menuFilteredList.length;
-  cards.forEach((card, i) => {
-    card.classList.remove('is-active', 'is-prev', 'is-next', 'is-hidden');
-    if (i === menuActiveIdx) {
-      card.classList.add('is-active');
-    } else if (len > 1 && i === (menuActiveIdx - 1 + len) % len) {
-      card.classList.add('is-prev');
-      card.classList.remove('flipped');
-    } else if (len > 2 && i === (menuActiveIdx + 1) % len) {
-      card.classList.add('is-next');
-      card.classList.remove('flipped');
-    } else {
-      card.classList.add('is-hidden');
-      card.classList.remove('flipped');
-    }
-  });
-
   if (els.menuThumbs) {
     els.menuThumbs.querySelectorAll('.menu-thumb').forEach((t, i) => {
-      t.classList.toggle('active', i === menuActiveIdx);
+      t.classList.toggle('active', i === idx);
     });
+  }
+  menuCardNodes.forEach((card, i) => {
+    if (i !== idx) card.classList.remove('flipped');
+  });
+}
+
+function updateMenuCarouselPhysics(dt) {
+  if (els.menuModal.classList.contains('hidden') || !menuCardNodes.length) return;
+  const len = menuCardNodes.length;
+
+  if (!menuDragging) {
+    // Critically damped silky spring toward menuTarget
+    const stiffness = 175;
+    const damping = 22;
+    const force = (menuTarget - menuPos) * stiffness;
+    menuVel += force * dt;
+    menuVel *= Math.exp(-damping * dt);
+    menuPos += menuVel * dt;
+    if (Math.abs(menuTarget - menuPos) < 0.0008 && Math.abs(menuVel) < 0.002) {
+      menuPos = menuTarget;
+      menuVel = 0;
+    }
+  }
+
+  // Update active index & ambient glow dynamically as you drag across cards!
+  const nearest = ((Math.round(menuPos) % len) + len) % len;
+  if (nearest !== menuActiveIdx) {
+    menuActiveIdx = nearest;
+    syncMenuHighlights();
+  }
+
+  const cardWidth = Math.min(370, window.innerWidth * 0.84);
+  const spacing = cardWidth * 0.84;
+
+  for (let i = 0; i < len; i++) {
+    const card = menuCardNodes[i];
+    const d = wrapDelta(i, ((menuPos % len) + len) % len, len);
+    const absD = Math.abs(d);
+
+    if (absD > 2.15) {
+      card.style.opacity = '0';
+      card.style.pointerEvents = 'none';
+      card.style.zIndex = '0';
+      continue;
+    }
+
+    const tx = d * spacing;
+    const tz = -absD * 110;
+    const scale = Math.max(0.74, 1 - absD * 0.17);
+    const rotY = Math.max(-24, Math.min(24, -d * 17));
+    const opacity = Math.max(0, 1 - absD * 0.56);
+    const zIndex = Math.round(10 - absD * 4);
+
+    card.style.transform = `translate3d(${tx.toFixed(1)}px, 0, ${tz.toFixed(1)}px) scale(${scale.toFixed(4)}) rotateY(${rotY.toFixed(2)}deg)`;
+    card.style.opacity = opacity.toFixed(3);
+    card.style.zIndex = String(zIndex);
+    card.style.pointerEvents = absD < 1.35 ? 'auto' : 'none';
   }
 }
 
@@ -970,6 +1047,10 @@ function renderRecipeList() {
 
   menuFilteredList = getFilteredRecipes();
   if (menuActiveIdx >= menuFilteredList.length) menuActiveIdx = 0;
+  menuPos = menuActiveIdx;
+  menuTarget = menuActiveIdx;
+  menuVel = 0;
+  lastAmbientId = '';
 
   if (els.menuFilters) {
     els.menuFilters.innerHTML = filters
@@ -1016,7 +1097,7 @@ function renderRecipeList() {
           <!-- Front Face: Editorial Hero Cocktail Card -->
           <div class="gallery-face gallery-face-front">
             <div class="recipe-hero" data-flip="${idx}">
-              <img src="${r.image}" alt="${r.name} ${r.en}" />
+              <img src="${r.image}" alt="${r.name} ${r.en}" draggable="false" />
               <div class="recipe-hero-overlay">
                 <div class="recipe-hero-top">
                   <span class="recipe-no">${r.no || ''}</span>
@@ -1086,21 +1167,27 @@ function renderRecipeList() {
     `;
   }).join('');
 
+  menuCardNodes = Array.from(els.menuModalBody.querySelectorAll('.gallery-card'));
+
   if (els.menuThumbs) {
     els.menuThumbs.innerHTML = menuFilteredList
-      .map((r, i) => `<button class="menu-thumb ${i === menuActiveIdx ? 'active' : ''}" data-thumb="${i}" type="button" title="${r.name}"><img src="${r.image}" alt="${r.name}" /></button>`)
+      .map((r, i) => `<button class="menu-thumb ${i === menuActiveIdx ? 'active' : ''}" data-thumb="${i}" type="button" title="${r.name}"><img src="${r.image}" alt="${r.name}" draggable="false" /></button>`)
       .join('');
     els.menuThumbs.querySelectorAll('[data-thumb]').forEach((btn) => {
-      btn.addEventListener('click', () => setMenuIndex(Number(btn.dataset.thumb)));
+      btn.addEventListener('click', () => {
+        setMenuIndex(Number(btn.dataset.thumb));
+        sound.playSnap();
+      });
     });
   }
 
-  // Click side card to center it; click flip button/photo to 3D-flip to recipe tutorial!
-  els.menuModalBody.querySelectorAll('.gallery-card').forEach((card) => {
+  menuCardNodes.forEach((card) => {
     card.addEventListener('click', (e) => {
+      if (menuDidDrag) return;
       const idx = Number(card.dataset.idx);
       if (idx !== menuActiveIdx) {
         setMenuIndex(idx);
+        sound.playSnap();
         return;
       }
       if (e.target.closest('[data-play]')) return;
@@ -1122,25 +1209,67 @@ function renderRecipeList() {
     });
   });
 
-  updateMenuCarouselState();
+  syncMenuHighlights();
+  updateMenuCarouselPhysics(0.016);
 }
 
-// Swipe & Arrow navigation for the Full-Screen Interactive Menu
-let menuSwipeStartX = null;
+// 1:1 Live Follow Touch/Mouse Drag + Flick Momentum + Trackpad Wheel!
 if (els.menuStage) {
   els.menuStage.addEventListener('pointerdown', (e) => {
-    if (e.target.closest('button')) return;
-    menuSwipeStartX = e.clientX;
+    if (e.target.closest('button') || e.target.closest('.back-scroll')) return;
+    menuDragging = true;
+    menuDidDrag = false;
+    menuDragStartX = e.clientX;
+    menuDragStartPos = menuPos;
+    menuDragLastX = e.clientX;
+    menuDragLastT = performance.now();
+    menuDragVx = 0;
+    menuVel = 0;
+    els.menuStage.classList.add('dragging');
   });
-  els.menuStage.addEventListener('pointerup', (e) => {
-    if (menuSwipeStartX === null) return;
-    const dx = e.clientX - menuSwipeStartX;
-    menuSwipeStartX = null;
-    if (Math.abs(dx) > 42) {
-      setMenuIndex(dx < 0 ? menuActiveIdx + 1 : menuActiveIdx - 1);
+
+  window.addEventListener('pointermove', (e) => {
+    if (!menuDragging) return;
+    const dx = e.clientX - menuDragStartX;
+    if (Math.abs(dx) > 6) menuDidDrag = true;
+    const cardWidth = Math.min(370, window.innerWidth * 0.84);
+    menuPos = menuDragStartPos - dx / (cardWidth * 0.88);
+    menuTarget = menuPos;
+
+    const now = performance.now();
+    const dtMs = Math.max(8, now - menuDragLastT);
+    const instantVx = -(e.clientX - menuDragLastX) / (cardWidth * 0.88) / (dtMs / 1000);
+    menuDragVx = menuDragVx * 0.5 + instantVx * 0.5;
+    menuDragLastX = e.clientX;
+    menuDragLastT = now;
+  });
+
+  window.addEventListener('pointerup', () => {
+    if (!menuDragging) return;
+    menuDragging = false;
+    els.menuStage.classList.remove('dragging');
+    // Project flick velocity so a quick swipe smoothly glides to the next card!
+    const projected = menuPos + Math.max(-0.85, Math.min(0.85, menuDragVx * 0.22));
+    menuTarget = Math.round(projected);
+    menuVel = menuDragVx * 0.45;
+    if (menuDidDrag) {
       sound.playSnap();
+      setTimeout(() => { menuDidDrag = false; }, 60);
     }
   });
+
+  // Smooth MacBook trackpad & mouse wheel horizontal swiping
+  els.menuStage.addEventListener('wheel', (e) => {
+    if (e.target.closest('.back-scroll')) return;
+    e.preventDefault();
+    const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    menuPos += delta / 360;
+    menuTarget = menuPos;
+    clearTimeout(menuWheelTimer);
+    menuWheelTimer = setTimeout(() => {
+      menuTarget = Math.round(menuPos);
+    }, 95);
+  }, { passive: false });
 }
 
 if (els.btnMenuPrev) {
@@ -1166,16 +1295,37 @@ window.addEventListener('keydown', (e) => {
    WeChat Moments Share Poster Modal
    ============================================================ */
 let latestPosterDataUrl = '';
+let posterFontsReady = false;
+
+function ensurePosterFonts() {
+  if (posterFontsReady || !document.fonts?.load) return Promise.resolve();
+  return Promise.race([
+    Promise.all([
+      document.fonts.load('400 48px "Ma Shan Zheng"'),
+      document.fonts.load('400 28px "Long Cang"'),
+    ]).then(() => {
+      posterFontsReady = true;
+    }).catch(() => {}),
+    new Promise((resolve) => setTimeout(resolve, 1400)),
+  ]);
+}
 
 function refreshPoster() {
-  latestPosterDataUrl = generateMomentsPoster({
-    stageCanvas: els.canvas,
-    recipe: state.recipe,
-    scoreData: state.scoreData || { rank: 'S', total: 96, accuracy: 96, chill: 98 },
-    bartenderName: els.inputBartender.value.trim() || '主理人',
-    customNote: els.inputNote.value.trim(),
-  });
-  els.posterImg.src = latestPosterDataUrl;
+  const posterSnap = renderer.capturePosterSnapshot(896, 740);
+  const renderNow = () => {
+    latestPosterDataUrl = generateMomentsPoster({
+      stageCanvas: posterSnap,
+      recipe: state.recipe,
+      scoreData: state.scoreData || { rank: 'S', total: 96, accuracy: 96, chill: 98 },
+      bartenderName: els.inputBartender.value.trim() || '主理人',
+      customNote: els.inputNote.value.trim(),
+    });
+    els.posterImg.src = latestPosterDataUrl;
+  };
+  renderNow();
+  if (!posterFontsReady) {
+    ensurePosterFonts().then(renderNow);
+  }
 }
 
 function openShareModal() {
@@ -1480,6 +1630,7 @@ function tick(now) {
     }
   }
 
+  updateMenuCarouselPhysics(dt);
   renderer.update(dt, state);
   renderer.render(state);
   requestAnimationFrame(tick);

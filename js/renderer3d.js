@@ -9,6 +9,7 @@
  */
 
 import * as THREE from '../vendor/three.module.min.js';
+import { GLTFLoader } from '../vendor/GLTFLoader.js';
 import { INGREDIENTS } from './recipes.js';
 
 function hexToRgb(hex) {
@@ -21,12 +22,20 @@ function clamp(v, min, max) {
   return Math.max(min, Math.min(max, v));
 }
 
-export function computeLiquidColors(layers) {
+/**
+ * Real-time physical density-layering & optical color engine:
+ * - Unshaken / unstirred build drinks physically stratify LIVE as each ingredient is poured,
+ *   ordered by real density (Grenadine sinks to bottom -> Orange Juice -> Citrus/Clear -> Blue Curacao floats on top)!
+ * - Shaken or stirred drinks blend cleanly into a homogeneous cocktail.
+ */
+export function computeLiquidColors(layers, isHomogeneous = false) {
   if (!layers || layers.length === 0) {
     return {
       color: new THREE.Color().setHex(0xeef6fa, THREE.SRGBColorSpace),
       bottomColor: new THREE.Color().setHex(0xd8e8f0, THREE.SRGBColorSpace),
       emissiveColor: new THREE.Color().setHex(0x20262a, THREE.SRGBColorSpace),
+      strata: null,
+      strataKey: 'empty',
       streamHex: 0xeef6fa,
       hasSink: false,
       sinkRatio: 0,
@@ -48,31 +57,42 @@ export function computeLiquidColors(layers) {
   let clearMl = 0;
 
   const COLORLESS_IDS = new Set(['gin', 'white_rum', 'tequila', 'vodka', 'simple_syrup', 'soda_water', 'tonic_water']);
+  // Fresh lemon/lime juice & Cointreau are translucent pale citrus and do NOT form opaque yellow density layers
+  const NON_STRATIFYING_IDS = new Set(['lemon_juice', 'lime_juice', 'cointreau']);
 
-  let hasFloatBlue = false;
-  let hasOrange = false;
-  let hasLime = false;
+  // Check if any strong non-citrus pigment is present (e.g. blue_curacao, campari, bourbon, orange_juice, grenadine)
+  const hasStrongPigment = layers.some((item) => {
+    const ing = INGREDIENTS[item.ingredient];
+    return ing && item.amount > 0 && !COLORLESS_IDS.has(ing.id) && !NON_STRATIFYING_IDS.has(ing.id);
+  });
 
+  // Merge same-ingredient pours & compute real physical layer bands
+  const merged = new Map();
   for (const item of layers) {
     const ing = INGREDIENTS[item.ingredient];
     if (!ing || item.amount <= 0) continue;
     totalMl += item.amount;
     if (ing.carbonated) carbonated = true;
     if (ing.category === 'citrus' || ing.id === 'orange_juice') hasCitrus = true;
-    if (ing.id === 'blue_curacao') hasFloatBlue = true;
-    if (ing.id === 'orange_juice') hasOrange = true;
-    if (ing.id === 'lime_juice') hasLime = true;
+
+    merged.set(ing.id, (merged.get(ing.id) || 0) + item.amount);
 
     const rgb = hexToRgb(ing.hex);
     const isColorless = COLORLESS_IDS.has(ing.id);
+    const isPaleCitrus = NON_STRATIFYING_IDS.has(ing.id);
     if (isColorless) clearMl += item.amount;
 
     if (ing.sinks) {
       sinkMl += item.amount;
       sinkRgb = rgb;
     } else {
-      // Real optics: colorless spirits/soda/syrup dilute clarity, NOT pigment hue!
-      const pigmentWeight = isColorless ? item.amount * 0.06 : item.amount * 1.4;
+      // Lemon/lime juice barely tints strong colored liqueurs (like Blue Curacao),
+      // while still giving Margarita/Mojito their authentic pale cloudy citrus tone.
+      const pigmentWeight = isColorless
+        ? item.amount * 0.06
+        : isPaleCitrus
+        ? item.amount * (hasStrongPigment ? 0.10 : 1.15)
+        : item.amount * 1.5;
       r += rgb.r * pigmentWeight;
       g += rgb.g * pigmentWeight;
       b += rgb.b * pigmentWeight;
@@ -84,46 +104,94 @@ export function computeLiquidColors(layers) {
     ? { r: r / pigmentWeightSum, g: g / pigmentWeightSum, b: b / pigmentWeightSum }
     : (sinkRgb || { r: 230, g: 242, b: 248 });
 
-  // Convert properly from sRGB -> Three.js Linear working space so colors stay rich & true!
   const color = new THREE.Color().setRGB(baseRgb.r / 255, baseRgb.g / 255, baseRgb.b / 255, THREE.SRGBColorSpace);
   const bottomColor = sinkRgb && sinkMl > 0
     ? new THREE.Color().setRGB(sinkRgb.r / 255, sinkRgb.g / 255, sinkRgb.b / 255, THREE.SRGBColorSpace)
-    : color.clone().multiplyScalar(0.68);
-  const emissiveColor = color.clone().multiplyScalar(0.32);
+    : color.clone().multiplyScalar(0.58);
+  const emissiveColor = color.clone().multiplyScalar(0.22);
 
-  // Build multi-stop vertical strata for Rainbow (4 layers), Red+Blue (3 layers), or Sunrise (2 layers)!
+  // Build LIVE multi-stop density strata during pouring whenever >= 2 distinct colored layers exist!
   let strata = null;
   let strataKey = 'single';
-  if (sinkMl > 0 && hasFloatBlue && hasOrange) {
-    // 4-Layer Rainbow: Ruby Red -> Golden Orange -> Bright Lime Green -> Electric Ocean Blue!
-    strata = [
-      { t: 0.0, c: new THREE.Color().setHex(0xd91636, THREE.SRGBColorSpace) },
-      { t: 0.24, c: new THREE.Color().setHex(0xe83b28, THREE.SRGBColorSpace) },
-      { t: 0.46, c: new THREE.Color().setHex(0xf59e0b, THREE.SRGBColorSpace) },
-      { t: 0.72, c: new THREE.Color().setHex(hasLime ? 0x65c938 : 0x84cc16, THREE.SRGBColorSpace) },
-      { t: 0.90, c: new THREE.Color().setHex(0x0284c7, THREE.SRGBColorSpace) },
-      { t: 1.0, c: new THREE.Color().setHex(0x0369a1, THREE.SRGBColorSpace) },
-    ];
-    strataKey = 'rainbow';
-  } else if (sinkMl > 0 && hasFloatBlue) {
-    // Red + Blue Neon: Ruby Crimson bottom -> Royal Violet-Purple middle -> Electric Sapphire Blue top!
-    strata = [
-      { t: 0.0, c: new THREE.Color().setHex(0xd61834, THREE.SRGBColorSpace) },
-      { t: 0.30, c: new THREE.Color().setHex(0xb81d5c, THREE.SRGBColorSpace) },
-      { t: 0.56, c: new THREE.Color().setHex(0x6d28d9, THREE.SRGBColorSpace) },
-      { t: 0.80, c: new THREE.Color().setHex(0x0284c7, THREE.SRGBColorSpace) },
-      { t: 1.0, c: new THREE.Color().setHex(0x06b6d4, THREE.SRGBColorSpace) },
-    ];
-    strataKey = 'redblue';
+
+  if (!isHomogeneous) {
+    // Physical vertical ordering (0 = heaviest bottom, 4 = lightest top float)
+    const LAYER_ORDER = {
+      grenadine: 0,
+      sweet_vermouth: 1,
+      campari: 1,
+      orange_juice: 2,
+      bourbon: 2,
+      lime_juice: 3,
+      lemon_juice: 3,
+      cointreau: 3,
+      blue_curacao: 4,
+    };
+
+    const coloredBands = [];
+    for (const [id, ml] of merged.entries()) {
+      if (COLORLESS_IDS.has(id) || NON_STRATIFYING_IDS.has(id) || ml <= 0.5) continue;
+      const ing = INGREDIENTS[id];
+      const rgb = hexToRgb(ing.hex);
+      coloredBands.push({
+        id,
+        ml,
+        order: LAYER_ORDER[id] !== undefined ? LAYER_ORDER[id] : 2.5,
+        color: new THREE.Color().setRGB(rgb.r / 255, rgb.g / 255, rgb.b / 255, THREE.SRGBColorSpace),
+      });
+    }
+
+    if (coloredBands.length >= 2) {
+      coloredBands.sort((a, b) => a.order - b.order);
+      // Give each present colored band visible proportional thickness (min 16% so even a 15ml grenadine/curacao pour shows clearly!)
+      const rawTotal = coloredBands.reduce((s, b) => s + Math.max(18, b.ml), 0);
+      const stops = [];
+      let cursor = 0;
+
+      for (let i = 0; i < coloredBands.length; i++) {
+        const band = coloredBands[i];
+        const frac = Math.max(18, band.ml) / rawTotal;
+        const start = cursor;
+        const end = i === coloredBands.length - 1 ? 1.0 : cursor + frac;
+        const mid = (start + end) * 0.5;
+
+        // Slight solid core within each band + organic soft boundary transition to neighbor
+        if (i === 0) {
+          stops.push({ t: 0.0, c: band.color.clone().multiplyScalar(0.88) });
+          stops.push({ t: Math.min(0.95, start + frac * 0.62), c: band.color });
+        } else if (i === coloredBands.length - 1) {
+          stops.push({ t: Math.max(0.05, start + frac * 0.35), c: band.color });
+          stops.push({ t: 1.0, c: band.color.clone().multiplyScalar(1.06) });
+        } else {
+          stops.push({ t: start + frac * 0.28, c: band.color });
+          stops.push({ t: end - frac * 0.28, c: band.color });
+        }
+
+        // Authentic optical violet transition zone when Red (grenadine) meets Blue (blue_curacao) directly!
+        if (
+          i < coloredBands.length - 1 &&
+          band.id === 'grenadine' &&
+          coloredBands[i + 1].id === 'blue_curacao'
+        ) {
+          stops.push({ t: end, c: new THREE.Color().setHex(0x5b1cc2, THREE.SRGBColorSpace) });
+        }
+        void mid;
+        cursor = end;
+      }
+
+      strata = stops;
+      strataKey = coloredBands.map((b) => `${b.id}:${Math.round(b.ml)}`).join('|');
+    }
   }
 
   const clarity = totalMl > 0 ? clearMl / totalMl : 0.7;
+  const isMostlyClear = clarity > 0.78 && !strata && !merged.has('blue_curacao') && sinkMl === 0;
   const opacity = strata
-    ? 0.84
-    : hasCitrus
-    ? clamp(0.86 - clarity * 0.28, 0.52, 0.88)
-    : clamp(0.88 - clarity * 0.56, 0.30, 0.88);
-  const roughness = hasCitrus ? 0.16 : 0.06;
+    ? 0.93
+    : isMostlyClear
+    ? clamp(0.62 - clarity * 0.25, 0.36, 0.58)
+    : clamp(0.94 - clarity * 0.14, 0.80, 0.94);
+  const roughness = hasCitrus ? 0.18 : 0.09;
 
   return {
     color,
@@ -482,6 +550,32 @@ const VESSEL_SPECS = {
     },
     rimR: 0.88,
   },
+  margarita: {
+    bottomY: 1.24,
+    topY: 2.34,
+    capacity: 105,
+    innerR(y) {
+      const t = clamp((y - 1.24) / (2.34 - 1.24), 0, 1);
+      // Iconic double-tiered Margarita glass: rounded lower well -> smooth flared step -> wide upper saucer rim
+      const lowerWell = 0.14 + 0.25 * Math.pow(Math.min(1, t / 0.42), 0.55);
+      const stepT = clamp((t - 0.36) / 0.26, 0, 1);
+      const smoothStep = stepT * stepT * (3 - 2 * stepT);
+      const upperFlare = 0.36 * smoothStep + 0.18 * Math.pow(Math.max(0, (t - 0.56) / 0.44), 0.85);
+      return lowerWell + upperFlare;
+    },
+    rimR: 0.94,
+  },
+  martini: {
+    bottomY: 1.32,
+    topY: 2.36,
+    capacity: 88,
+    innerR(y) {
+      const t = clamp((y - 1.32) / (2.36 - 1.32), 0, 1);
+      // Iconic razor-clean inverted V-cone Martini cocktail glass
+      return 0.055 + 0.855 * t;
+    },
+    rimR: 0.92,
+  },
   copa: {
     bottomY: 1.10,
     topY: 2.58,
@@ -492,6 +586,45 @@ const VESSEL_SPECS = {
       return 0.18 + 0.66 * Math.pow(bulge, 0.68);
     },
     rimR: 0.64,
+  },
+  hurricane: {
+    bottomY: 0.54,
+    topY: 2.62,
+    capacity: 174,
+    innerR(y) {
+      const t = clamp((y - 0.54) / (2.62 - 0.54), 0, 1);
+      // Iconic tropical Hurricane hourglass: rounded lower bulb -> pinched waist -> flared tulip rim
+      const bulb = 0.24 * Math.sin(Math.min(1, t / 0.55) * Math.PI);
+      const waist = -0.10 * Math.exp(-Math.pow((t - 0.64) / 0.18, 2));
+      const flare = 0.17 * Math.pow(Math.max(0, (t - 0.58) / 0.42), 1.65);
+      return 0.36 + 0.08 * t + bulb + waist + flare;
+    },
+    rimR: 0.61,
+  },
+  poco: {
+    bottomY: 0.88,
+    topY: 2.54,
+    capacity: 168,
+    innerR(y) {
+      const t = clamp((y - 0.88) / (2.54 - 0.88), 0, 1);
+      // Graceful tall tulip bowl on slender stem
+      const swell = Math.sin(Math.pow(t, 0.72) * Math.PI * 0.82);
+      const lipFlare = 0.08 * Math.pow(Math.max(0, (t - 0.75) / 0.25), 1.5);
+      return 0.20 + 0.40 * swell + lipFlare;
+    },
+    rimR: 0.54,
+  },
+  flute: {
+    bottomY: 0.90,
+    topY: 2.66,
+    capacity: 162,
+    innerR(y) {
+      const t = clamp((y - 0.90) / (2.66 - 0.90), 0, 1);
+      // Sleek architectural tall stemmed flute/collins for crisp vertical layering
+      const baseCurve = Math.pow(t, 0.34);
+      return 0.16 + 0.26 * baseCurve + 0.06 * t;
+    },
+    rimR: 0.48,
   },
   shaker: {
     bottomY: 0.12,
@@ -565,6 +698,181 @@ export class BarRenderer3D {
 
     this.currentVesselType = null;
     this.resize();
+    this._loadBlenderModels();
+  }
+
+  /**
+   * Asynchronously upgrades garnishes, bar tools, and cut-crystal Rocks glass
+   * with our sculpted Blender GLB hero assets while keeping instant procedural fallbacks.
+   */
+  _loadBlenderModels() {
+    const loader = new GLTFLoader();
+    const base = './assets/models/';
+
+    const clearExcept = (group, keepSet = new Set()) => {
+      for (const child of [...group.children]) {
+        if (!keepSet.has(child)) group.remove(child);
+      }
+    };
+
+    const tuneSteel = (root) => {
+      root.traverse((obj) => {
+        if (!obj.isMesh || !obj.material) return;
+        obj.castShadow = true;
+        const m = obj.material;
+        if (m.metalness > 0.6) {
+          m.metalness = 1.0;
+          m.envMapIntensity = 1.65;
+          m.roughness = Math.min(m.roughness, 0.22);
+        }
+      });
+    };
+
+    const tuneGarnish = (root) => {
+      root.traverse((obj) => {
+        if (!obj.isMesh || !obj.material) return;
+        obj.renderOrder = 6;
+        obj.material.envMapIntensity = 0.55;
+      });
+    };
+
+    // 1. Botanical & Fruit Garnishes (Stage 1 Blender Pack)
+    loader.load(`${base}mint_sprig.glb`, (gltf) => {
+      const m = gltf.scene;
+      tuneGarnish(m);
+      m.scale.setScalar(1.04);
+      clearExcept(this.garnishMeshes.mint_sprig);
+      this.garnishMeshes.mint_sprig.add(m);
+    });
+
+    loader.load(`${base}lime_wheel.glb`, (gltf) => {
+      const m = gltf.scene;
+      tuneGarnish(m);
+      m.scale.setScalar(1.22);
+      m.rotation.set(0.14, 0.22, -0.18);
+      const oldLime = this.garnishMeshes.lime_wheel;
+      const wasVisible = oldLime.visible;
+      const oldPos = oldLime.position.clone();
+      this.garnishRoot.remove(oldLime);
+      const holder = new THREE.Group();
+      holder.visible = wasVisible;
+      holder.position.copy(oldPos);
+      holder.add(m);
+      this.garnishRoot.add(holder);
+      this.garnishMeshes.lime_wheel = holder;
+    });
+
+    loader.load(`${base}orange_twist.glb`, (gltf) => {
+      const m = gltf.scene;
+      tuneGarnish(m);
+      m.scale.setScalar(1.18);
+      clearExcept(this.garnishMeshes.orange_twist);
+      this.garnishMeshes.orange_twist.add(m);
+    });
+
+    loader.load(`${base}cherry_pick.glb`, (gltf) => {
+      const m = gltf.scene;
+      tuneGarnish(m);
+      m.traverse((o) => {
+        if (o.isMesh && o.material && o.material.metalness > 0.6) {
+          o.material.envMapIntensity = 1.6;
+        }
+      });
+      m.scale.setScalar(1.32);
+      m.rotation.z = 0.96;
+      clearExcept(this.garnishMeshes.cherry);
+      this.garnishMeshes.cherry.add(m);
+    });
+
+    loader.load(`${base}rosemary.glb`, (gltf) => {
+      const m = gltf.scene;
+      tuneGarnish(m);
+      m.scale.setScalar(1.12);
+      clearExcept(this.garnishMeshes.rosemary);
+      this.garnishMeshes.rosemary.add(m);
+    });
+
+    // 2. Bar Tools (Stage 2 Blender Pack: Spiral Bar Spoon, Hinged Citrus Squeezer, Craft Bottle)
+    loader.load(`${base}bar_spoon.glb`, (gltf) => {
+      const m = gltf.scene;
+      tuneSteel(m);
+      clearExcept(this.barSpoon);
+      this.barSpoon.add(m);
+    });
+
+    loader.load(`${base}citrus_squeezer.glb`, (gltf) => {
+      const m = gltf.scene;
+      tuneSteel(m);
+      const upperNode = m.getObjectByName('SqueezerUpperPivot');
+      const keep = new Set([this.squeezerDrainAnchor, this.citrusHalfGroup, this.squeezerUpperPivot].filter(Boolean));
+      clearExcept(this.squeezerGroup, keep);
+      if (upperNode && this.squeezerUpperPivot) {
+        clearExcept(this.squeezerUpperPivot);
+        upperNode.position.set(0, 0, 0);
+        this.squeezerUpperPivot.position.set(-0.355, 0.02, 0);
+        this.squeezerUpperPivot.add(upperNode);
+      }
+      this.squeezerGroup.add(m);
+    });
+
+    loader.load(`${base}craft_bottle.glb`, (gltf) => {
+      const m = gltf.scene;
+      tuneSteel(m);
+      m.traverse((obj) => {
+        if (!obj.isMesh) return;
+        if (obj.name.includes('BottleGlassBody')) {
+          obj.material = this.bottleGlassMat;
+        } else if (obj.name.includes('BottleLabel')) {
+          obj.visible = false; // Use our dynamic canvas label wrapped flush around the Blender bottle!
+        }
+      });
+      // Keep dynamic label mesh & exact spout anchor
+      const labelMesh = this.bottleGroup.children.find((c) => c.isMesh && c.material === this.bottleLabelMat);
+      const keep = new Set([this.bottleSpoutAnchor, labelMesh].filter(Boolean));
+      clearExcept(this.bottleGroup, keep);
+      if (labelMesh) {
+        labelMesh.scale.set(1.21, 1.0, 1.21);
+        labelMesh.position.y = 0.60;
+      }
+      this.bottleGroup.add(m);
+    });
+
+    // 3. Edo Kiriko Cut-Crystal Faceted Rocks Glass (Stage 3 Blender Pack)
+    loader.load(`${base}cut_crystal_rocks.glb`, (gltf) => {
+      const m = gltf.scene;
+      const clearCrystal = this._createClearCrystalMaterial();
+      const facetCrystal = new THREE.MeshPhysicalMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.17,
+        roughness: 0.022,
+        metalness: 0.12,
+        reflectivity: 1.0,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.02,
+        envMapIntensity: 3.1,
+        flatShading: true,
+        side: THREE.FrontSide,
+        depthWrite: false,
+      });
+      m.traverse((obj) => {
+        if (!obj.isMesh) return;
+        obj.castShadow = true;
+        obj.renderOrder = 8;
+        if (Array.isArray(obj.material)) {
+          obj.material = obj.material.map((mat) =>
+            mat.name.includes('Facets') ? facetCrystal : clearCrystal
+          );
+        } else {
+          obj.material = obj.material?.name?.includes('Facets') ? facetCrystal : clearCrystal;
+        }
+      });
+      // Keep luminous rim ring & thick optical base disc; replace procedural shell & ribs with Blender cut-crystal!
+      const rocks = this.vessels.rocks;
+      const keep = new Set(rocks.children.filter((c) => c.geometry?.type === 'TorusGeometry' || c.renderOrder === 2));
+      clearExcept(rocks, keep);
+      rocks.add(m);
+    });
   }
 
   _fitBackgroundTexture() {
@@ -594,15 +902,15 @@ export class BarRenderer3D {
     this.renderer.setSize(this.width, this.height, false);
     const aspect = this.width / this.height;
     this.camera.aspect = aspect;
-    // Responsive full-screen immersive framing: fits entire bar mat + vessel + hovering ice tongs cleanly
+    // Editorial breathing-room framing: spacious margins around glass, tongs, jigger & bar mat
     if (aspect >= 1.15) {
       this.camera.fov = 38;
-      this.camera.position.set(0, 2.45, 7.05);
-      this.camera.lookAt(0, 1.52, 0);
+      this.camera.position.set(0, 2.58, 7.95);
+      this.camera.lookAt(0, 1.36, 0);
     } else {
-      this.camera.fov = 38;
-      this.camera.position.set(0, 2.35, 6.85);
-      this.camera.lookAt(0, 1.38, 0);
+      this.camera.fov = 39;
+      this.camera.position.set(0, 2.55, 8.25);
+      this.camera.lookAt(0, 1.20, 0);
     }
     this.camera.updateProjectionMatrix();
     this._fitBackgroundTexture();
@@ -739,19 +1047,20 @@ export class BarRenderer3D {
   }
 
   /**
-   * Crystal-clear studio glass material (NEVER hides transparent liquid or ice inside!)
+   * Crystal-clear studio glass material (ultra-clear center opacity 0.10 so it NEVER washes out
+   * rich liquid colors inside, while keeping crisp sparkling crystal reflections & rim!)
    */
   _createClearCrystalMaterial() {
     return new THREE.MeshPhysicalMaterial({
-      color: 0xf4faff,
+      color: 0xffffff,
       transparent: true,
-      opacity: 0.22,
-      roughness: 0.03,
-      metalness: 0.08,
+      opacity: 0.10,
+      roughness: 0.025,
+      metalness: 0.06,
       reflectivity: 1.0,
       clearcoat: 1.0,
       clearcoatRoughness: 0.02,
-      envMapIntensity: 2.4,
+      envMapIntensity: 2.8,
       side: THREE.FrontSide,
       depthWrite: false,
     });
@@ -781,14 +1090,34 @@ export class BarRenderer3D {
     const steps = 28;
 
     if (includeStem) {
-      // Foot + slender crystal stem
-      pts.push(new THREE.Vector2(0.0, 0.0));
-      pts.push(new THREE.Vector2(0.52, 0.0));
-      pts.push(new THREE.Vector2(0.50, 0.045));
-      pts.push(new THREE.Vector2(0.11, 0.11));
-      pts.push(new THREE.Vector2(0.048, 0.26));
-      pts.push(new THREE.Vector2(0.044, spec.bottomY - 0.14));
-      pts.push(new THREE.Vector2(0.11, spec.bottomY - 0.03));
+      // One single seamless, smoothly flared crystal foot -> slender stem -> bowl neck (ZERO separate overlapping cylinder!)
+      const neckY = spec.bottomY;
+      if (stemType === 'hurricane') {
+        // Short sculpted tropical pedestal stem with crystal knop
+        pts.push(new THREE.Vector2(0.0, 0.0));
+        pts.push(new THREE.Vector2(0.48, 0.0));
+        pts.push(new THREE.Vector2(0.50, 0.025));
+        pts.push(new THREE.Vector2(0.42, 0.055));
+        pts.push(new THREE.Vector2(0.18, 0.095));
+        pts.push(new THREE.Vector2(0.09, 0.16));
+        pts.push(new THREE.Vector2(0.135, 0.27));
+        pts.push(new THREE.Vector2(0.095, 0.38));
+        pts.push(new THREE.Vector2(0.16, 0.46));
+        pts.push(new THREE.Vector2(spec.innerR(neckY) + wallThickness, neckY));
+      } else {
+        pts.push(new THREE.Vector2(0.0, 0.0));
+        pts.push(new THREE.Vector2(0.50, 0.0));
+        pts.push(new THREE.Vector2(0.52, 0.025));
+        pts.push(new THREE.Vector2(0.46, 0.05));
+        pts.push(new THREE.Vector2(0.24, 0.075));
+        pts.push(new THREE.Vector2(0.11, 0.12));
+        pts.push(new THREE.Vector2(0.062, 0.20));
+        pts.push(new THREE.Vector2(0.044, 0.34));
+        pts.push(new THREE.Vector2(0.040, Math.max(0.38, neckY - 0.24)));
+        pts.push(new THREE.Vector2(0.052, Math.max(0.42, neckY - 0.12)));
+        pts.push(new THREE.Vector2(0.095, Math.max(0.46, neckY - 0.04)));
+        pts.push(new THREE.Vector2(spec.innerR(neckY) + wallThickness, neckY));
+      }
     } else {
       // Heavy thick crystal base
       const botOuterR = spec.innerR(spec.bottomY) + wallThickness;
@@ -866,12 +1195,6 @@ export class BarRenderer3D {
           group.add(rib);
         }
       }
-    } else if (stemType === 'coupe' || stemType === 'copa') {
-      // Slightly denser crystal foot & stem reflection
-      const stemMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.048, spec.bottomY - 0.18, 32), baseMat);
-      stemMesh.position.y = (spec.bottomY - 0.05) * 0.5;
-      stemMesh.renderOrder = 2;
-      group.add(stemMesh);
     }
 
     return group;
@@ -880,11 +1203,16 @@ export class BarRenderer3D {
   _setupVessels() {
     this.vessels = {};
 
-    // 4 Authentic Transparent Crystal Glassware Styles
+    // 9 Authentic Transparent Crystal Glassware Styles
     this.vessels.rocks = this._buildGlassFromSpec(VESSEL_SPECS.rocks, 0.042, false);
     this.vessels.highball = this._buildGlassFromSpec(VESSEL_SPECS.highball, 0.036, false);
     this.vessels.coupe = this._buildGlassFromSpec(VESSEL_SPECS.coupe, 0.026, true, 'coupe');
+    this.vessels.margarita = this._buildGlassFromSpec(VESSEL_SPECS.margarita, 0.026, true, 'margarita');
+    this.vessels.martini = this._buildGlassFromSpec(VESSEL_SPECS.martini, 0.024, true, 'martini');
     this.vessels.copa = this._buildGlassFromSpec(VESSEL_SPECS.copa, 0.028, true, 'copa');
+    this.vessels.hurricane = this._buildGlassFromSpec(VESSEL_SPECS.hurricane, 0.030, true, 'hurricane');
+    this.vessels.poco = this._buildGlassFromSpec(VESSEL_SPECS.poco, 0.028, true, 'poco');
+    this.vessels.flute = this._buildGlassFromSpec(VESSEL_SPECS.flute, 0.026, true, 'flute');
 
     // Bare Brushed 304 Stainless-Steel Shaker (metalness: 1.0, ZERO plastic clearcoat!)
     const shakerGroup = new THREE.Group();
@@ -946,14 +1274,14 @@ export class BarRenderer3D {
       color: 0xffffff,
       vertexColors: true,
       emissive: new THREE.Color(0x000000),
-      emissiveIntensity: 0.75,
+      emissiveIntensity: 0.32,
       transparent: true,
-      opacity: 0.82,
-      roughness: 0.08,
+      opacity: 0.92,
+      roughness: 0.12,
       metalness: 0.0,
-      clearcoat: 0.32,
-      clearcoatRoughness: 0.12,
-      envMapIntensity: 0.55,
+      clearcoat: 0.16,
+      clearcoatRoughness: 0.16,
+      envMapIntensity: 0.24,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
@@ -1705,7 +2033,11 @@ export class BarRenderer3D {
    */
   spawnIceCube(vesselType, idx, dropPos = null) {
     const spec = VESSEL_SPECS[vesselType] || VESSEL_SPECS.rocks;
-    const size = vesselType === 'rocks' ? 0.50 : vesselType === 'copa' ? 0.34 : 0.36;
+    const size =
+      vesselType === 'rocks' ? 0.50 :
+      vesselType === 'flute' ? 0.34 :
+      vesselType === 'hurricane' || vesselType === 'poco' ? 0.36 :
+      vesselType === 'copa' ? 0.39 : 0.40;
 
     const cubeGroup = new THREE.Group();
     const geo = createChamferedIceGeo(size);
@@ -1717,17 +2049,15 @@ export class BarRenderer3D {
     edges.renderOrder = 5;
     cubeGroup.add(edges);
 
-    const maxOffset = Math.max(0.05, spec.innerR(spec.bottomY + size * 0.5) - size * 0.68);
+    const maxOffset = Math.max(0.06, spec.innerR(spec.topY - size * 0.5) - size * 0.58);
     const x = dropPos
       ? clamp(dropPos.x, -maxOffset, maxOffset)
-      : vesselType === 'rocks' && idx <= 1
-      ? (idx === 0 ? -0.05 : 0.06)
-      : (Math.random() - 0.5) * maxOffset * 1.4;
-    const z = (Math.random() - 0.5) * maxOffset * 1.1;
-    const startY = dropPos ? Math.max(spec.topY + 0.15, dropPos.y - MAT_TOP_Y) : spec.topY + 0.95;
+      : (Math.random() - 0.5) * maxOffset * 1.3;
+    const z = (Math.random() - 0.5) * maxOffset * 1.2;
+    const startY = dropPos ? Math.max(spec.topY + 0.12, dropPos.y - MAT_TOP_Y) : spec.topY + 0.9;
 
     cubeGroup.position.set(x, startY, z);
-    cubeGroup.rotation.set(Math.random() * 0.6, Math.random() * 1.2, Math.random() * 0.5);
+    cubeGroup.rotation.set(Math.random() * 0.7, Math.random() * 1.4, Math.random() * 0.6);
     this.iceGroup.add(cubeGroup);
 
     this.iceCubes.push({
@@ -1735,9 +2065,11 @@ export class BarRenderer3D {
       x,
       y: startY,
       z,
+      vx: (Math.random() - 0.5) * 0.25,
       vy: -0.6,
-      rx: (Math.random() - 0.5) * 3.2,
-      ry: (Math.random() - 0.5) * 3.2,
+      vz: (Math.random() - 0.5) * 0.25,
+      rx: (Math.random() - 0.5) * 2.8,
+      ry: (Math.random() - 0.5) * 2.8,
       size,
       settled: false,
       seed: idx * 1.7 + Math.random(),
@@ -1773,15 +2105,84 @@ export class BarRenderer3D {
     this.orbitTarget += dx * 0.012;
   }
 
+  /**
+   * Renders a dedicated wide-editorial studio snapshot at exact poster frame dimensions
+   * so the full cocktail (from garnish tip to crystal base & bar mat) is never cropped,
+   * regardless of whether the user is on a tall mobile screen or wide desktop.
+   */
+  capturePosterSnapshot(targetW = 896, targetH = 740) {
+    const prevWidth = this.width;
+    const prevHeight = this.height;
+    const prevDpr = this.renderer.getPixelRatio();
+    const prevAspect = this.camera.aspect;
+    const prevFov = this.camera.fov;
+    const prevPos = this.camera.position.clone();
+    const prevQuat = this.camera.quaternion.clone();
+
+    this.width = targetW;
+    this.height = targetH;
+    this.renderer.setPixelRatio(1);
+    this.renderer.setSize(targetW, targetH, false);
+    this._fitBackgroundTexture();
+
+    const spec = VESSEL_SPECS[this.currentVesselType] || VESSEL_SPECS.highball;
+    const spanY = spec.topY + 0.68;
+    const fov = 36;
+    const desiredH = spanY / 0.82;
+    const camZ = clamp(desiredH / (2 * Math.tan(THREE.MathUtils.degToRad(fov * 0.5))), 5.15, 6.25);
+    const lookY = spec.topY * 0.54 + 0.08;
+
+    this.camera.aspect = targetW / targetH;
+    this.camera.fov = fov;
+    this.camera.position.set(0, lookY + 0.56, camZ);
+    this.camera.lookAt(0, lookY, 0);
+    this.camera.updateProjectionMatrix();
+    this.renderer.render(this.scene, this.camera);
+
+    const snap = document.createElement('canvas');
+    snap.width = targetW;
+    snap.height = targetH;
+    const sctx = snap.getContext('2d');
+    sctx.drawImage(this.canvas, 0, 0, targetW, targetH);
+
+    // Restore live viewport immediately
+    this.width = prevWidth;
+    this.height = prevHeight;
+    this.renderer.setPixelRatio(prevDpr);
+    this.renderer.setSize(prevWidth, prevHeight, false);
+    this._fitBackgroundTexture();
+    this.camera.aspect = prevAspect;
+    this.camera.fov = prevFov;
+    this.camera.position.copy(prevPos);
+    this.camera.quaternion.copy(prevQuat);
+    this.camera.updateProjectionMatrix();
+    this.renderer.render(this.scene, this.camera);
+
+    return snap;
+  }
+
   update(dt, state) {
     this.time += dt;
     this.waveAmp *= Math.pow(0.06, dt);
 
     const vesselType = state.activeVessel;
     const spec = VESSEL_SPECS[vesselType] || VESSEL_SPECS.rocks;
-    const colors = computeLiquidColors(state.vesselLayers);
-    const fillRatio = clamp(colors.totalMl / spec.capacity, 0, 0.91);
-    const liqHeight = fillRatio * (spec.topY - spec.bottomY - 0.05);
+    // Shaken drinks (after shake) & stirred drinks (once stirred > 45%) blend homogeneously;
+    // build/layered drinks stratify LIVE with every single pour!
+    const isBlended = state.hasFoam || (state.recipe?.method === 'stir' && state.stirProgress > 45);
+    const colors = computeLiquidColors(state.vesselLayers, isBlended);
+    let effectiveCap = spec.capacity;
+    if (vesselType !== 'shaker' && state.recipe) {
+      const recipeTotal =
+        (state.recipe.jiggerSteps || []).reduce((s, x) => s + x.amount, 0) +
+        (state.recipe.mixerSteps || []).reduce((s, x) => s + x.amount, 0);
+      if (recipeTotal > 0) {
+        // Fill generously to ~93.5% of the glass height on exact recipe spec, leaving just a neat garnish rim margin
+        effectiveCap = recipeTotal / 0.935;
+      }
+    }
+    const fillRatio = clamp(colors.totalMl / effectiveCap, 0, 0.96);
+    const liqHeight = fillRatio * (spec.topY - spec.bottomY - 0.025);
     const liqTopY = spec.bottomY + liqHeight;
 
     // 1. Switch active 3D vessel
@@ -1855,68 +2256,193 @@ export class BarRenderer3D {
       this.causticMat.opacity = 0;
     }
 
-    // 4. Generous Clear Crystal Ice Physics (stacks richly up to the waterline, STRICT 3D containment!)
-    const showIce = vesselType !== 'coupe' && vesselType !== 'shaker';
+    // 4. Real 3D Rigid-Body Stacking & Subtle Archimedes Buoyancy Physics!
+    const showIce =
+      vesselType !== 'coupe' &&
+      vesselType !== 'margarita' &&
+      vesselType !== 'martini' &&
+      vesselType !== 'shaker';
     this.iceGroup.visible = showIce;
-    this.iceCubes.forEach((cube, i) => {
-      const boundR = cube.size * 0.68;
-      const minSafeY = vesselType === 'copa' ? spec.bottomY + 0.36 + boundR * 0.3 : spec.bottomY + boundR * 0.78;
-      const perLayer = vesselType === 'highball' ? 1.5 : 2;
-      const layerIdx = Math.floor(i / perLayer);
-      const stepY = vesselType === 'rocks' ? cube.size * 0.62 : cube.size * 0.68;
-      const stackFloor = Math.min(spec.topY - boundR * 0.55, minSafeY + layerIdx * stepY);
-      const buoyantFloor = fillRatio > 0.22
-        ? Math.max(minSafeY, Math.min(spec.topY - boundR * 0.45, liqTopY - cube.size * 0.14 - (i % 3) * (cube.size * 0.36)))
-        : stackFloor;
-      const floor = Math.max(stackFloor, buoyantFloor);
+    const hasLiq = colors.totalMl > 8;
 
-      if (cube.y > floor) {
-        cube.vy -= 9.5 * dt;
-        cube.y += cube.vy * dt;
-        cube.mesh.rotation.x += cube.rx * dt;
-        cube.mesh.rotation.y += cube.ry * dt;
-        if (cube.y <= floor) {
-          cube.y = floor;
-          if (!cube.settled && cube.vy < -1.4) {
-            this.pulseWave(6);
-            this.addSplash(this.heroGroup.position.x + cube.x, MAT_TOP_Y + liqTopY + 0.05, colors.streamHex, 5);
-          }
-          cube.vy *= -0.16;
-          if (Math.abs(cube.vy) < 0.2) {
-            cube.vy = 0;
-            cube.settled = true;
+    // 4a. Integrate gravity, subtle Archimedes buoyancy (ice density 0.92 vs liquid ~1.0), and drag
+    for (const cube of this.iceCubes) {
+      const half = cube.size * 0.5;
+      const submerged01 = hasLiq ? clamp((liqTopY - (cube.y - half)) / cube.size, 0, 1) : 0;
+
+      // Gravity downward (-11.0); submerged ice gets gentle Archimedes lift (+12.1 * sub01)
+      // -> Net upward lift is subtle (~1.1 m/s^2), so ice rises naturally without exaggerated floating!
+      const gravity = -11.0;
+      const buoyancy = submerged01 * 12.15;
+      cube.vy += (gravity + buoyancy) * dt;
+
+      // Gentle liquid viscous damping when submerged, light air damping when dry
+      const damp = submerged01 > 0.05 ? Math.pow(0.06, dt) : Math.pow(0.55, dt);
+      cube.vx *= damp;
+      cube.vz *= damp;
+      if (submerged01 > 0.05) {
+        cube.vy *= Math.pow(0.08, dt);
+      }
+
+      // Silky, dignified bartender tangential swirl during Stir (zero phase-jump whipping!)
+      if (state.stirVelocity > 0.08) {
+        const stir = Math.min(1.0, state.stirVelocity * 0.32);
+        const r = Math.hypot(cube.x, cube.z);
+        if (r > 0.03) {
+          const tx = -cube.z / r;
+          const tz = cube.x / r;
+          cube.vx += tx * stir * dt * 1.35;
+          cube.vz += tz * stir * dt * 1.35;
+        }
+        const hSpeed = Math.hypot(cube.vx, cube.vz);
+        if (hSpeed > 0.55) {
+          const s = 0.55 / hSpeed;
+          cube.vx *= s;
+          cube.vz *= s;
+        }
+        cube.mesh.rotation.y += stir * dt * 0.52;
+      }
+
+      cube.x += cube.vx * dt;
+      cube.y += cube.vy * dt;
+      cube.z += cube.vz * dt;
+
+      // Tumble gently while falling; once settled, keep rotation calm & unhurried
+      const speed = Math.hypot(cube.vx, cube.vy, cube.vz);
+      if (!cube.settled && speed > 0.25) {
+        cube.mesh.rotation.x += cube.rx * dt * Math.min(0.65, speed * 0.4);
+        cube.mesh.rotation.y += cube.ry * dt * Math.min(0.65, speed * 0.4);
+      }
+    }
+
+    // 4b. Multi-iteration 3D pairwise cube-to-cube collision + strict curved-glass wall/floor constraints
+    for (let iter = 0; iter < 4; iter++) {
+      // Pairwise physical stacking separation
+      for (let i = 0; i < this.iceCubes.length; i++) {
+        const a = this.iceCubes[i];
+        for (let j = i + 1; j < this.iceCubes.length; j++) {
+          const b = this.iceCubes[j];
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const dz = b.z - a.z;
+          const distSq = dx * dx + dy * dy + dz * dz;
+          const minDist = (a.size + b.size) * 0.52;
+          if (distSq < minDist * minDist) {
+            const dist = Math.sqrt(distSq) || 0.001;
+            const overlap = (minDist - dist) * 0.5;
+            const nx = dx / dist;
+            const ny = dy / dist;
+            const nz = dz / dist;
+            a.x -= nx * overlap;
+            a.y -= ny * overlap;
+            a.z -= nz * overlap;
+            b.x += nx * overlap;
+            b.y += ny * overlap;
+            b.z += nz * overlap;
+
+            // Damp relative velocity along collision normal so stacks stay calm & solid
+            const rvx = b.vx - a.vx;
+            const rvy = b.vy - a.vy;
+            const rvz = b.vz - a.vz;
+            const relNorm = rvx * nx + rvy * ny + rvz * nz;
+            if (relNorm < 0) {
+              const impulse = -relNorm * 0.55;
+              a.vx -= nx * impulse;
+              a.vy -= ny * impulse;
+              a.vz -= nz * impulse;
+              b.vx += nx * impulse;
+              b.vy += ny * impulse;
+              b.vz += nz * impulse;
+            }
           }
         }
-      } else {
-        const bob = Math.sin(this.time * 2.0 + cube.seed) * (fillRatio > 0.15 ? 0.018 : 0);
-        cube.y += (Math.max(minSafeY, floor + bob) - cube.y) * Math.min(1, dt * 6);
       }
 
-      if (state.stirVelocity > 0.1) {
-        const oa = this.time * (2.6 + state.stirVelocity * 2.5) + cube.seed;
-        const safeR = Math.max(0.02, spec.innerR(cube.y - cube.size * 0.45) - boundR);
-        cube.x += (Math.cos(oa) * safeR - cube.x) * Math.min(1, dt * 5);
-        cube.z += (Math.sin(oa) * safeR - cube.z) * Math.min(1, dt * 5);
-        cube.mesh.rotation.y += state.stirVelocity * dt * 2.0;
-      }
+      // Enforce exact 3D rotated OBB (all 8 corners) vs glass floor, rim ceiling, and curved inner wall
+      const rotMat = new THREE.Matrix4();
+      const CORNERS = [
+        [-1, -1, -1], [-1, -1, 1], [-1, 1, -1], [-1, 1, 1],
+        [1, -1, -1], [1, -1, 1], [1, 1, -1], [1, 1, 1],
+      ];
 
-      // Hard clamp at BOTH bottom corner and mid-height so ice NEVER pokes out of curved glass!
-      const rLow = spec.innerR(Math.max(spec.bottomY, cube.y - cube.size * 0.48));
-      const rMid = spec.innerR(cube.y);
-      const maxR = Math.max(0.0, Math.min(rLow, rMid) - boundR * 0.96);
-      const currR = Math.hypot(cube.x, cube.z);
-      if (currR > maxR) {
-        if (maxR <= 0.005) {
-          cube.x = 0;
-          cube.z = 0;
-        } else {
-          cube.x = (cube.x / currR) * maxR;
-          cube.z = (cube.z / currR) * maxR;
+      for (const cube of this.iceCubes) {
+        const half = cube.size * 0.485;
+        const floorY =
+          vesselType === 'copa' ? spec.bottomY + 0.30 :
+          vesselType === 'poco' || vesselType === 'flute' ? spec.bottomY + 0.22 :
+          vesselType === 'hurricane' ? spec.bottomY + 0.10 :
+          spec.bottomY + 0.015;
+        const maxSafeY = spec.topY - cube.size * 0.10;
+
+        rotMat.makeRotationFromEuler(cube.mesh.rotation);
+        const e = rotMat.elements;
+
+        // 1. Exact rotated floor containment (lowest corner never penetrates glass base)
+        let minCornerY = Infinity;
+        for (let k = 0; k < 8; k++) {
+          const [sx, sy, sz] = CORNERS[k];
+          const wy = cube.y + (e[1] * sx + e[5] * sy + e[9] * sz) * half;
+          if (wy < minCornerY) minCornerY = wy;
+        }
+        if (minCornerY < floorY) {
+          cube.y += floorY - minCornerY;
+          if (!cube.settled && cube.vy < -1.2) {
+            this.pulseWave(5);
+            this.addSplash(this.heroGroup.position.x + cube.x, MAT_TOP_Y + liqTopY + 0.04, colors.streamHex, 4);
+          }
+          cube.vy = Math.max(0, -cube.vy * 0.12);
+          cube.vx *= 0.75;
+          cube.vz *= 0.75;
+          cube.settled = true;
+        } else if (cube.y > maxSafeY && cube.settled) {
+          cube.y = maxSafeY;
+          cube.vy = Math.min(0, cube.vy);
+        }
+
+        // 2. Exact 8-corner curved glass wall containment (no rotated corner can EVER poke outside the glass!)
+        for (let pass = 0; pass < 2; pass++) {
+          let maxOverflow = 0;
+          let pushX = 0;
+          let pushZ = 0;
+          for (let k = 0; k < 8; k++) {
+            const [sx, sy, sz] = CORNERS[k];
+            const wx = cube.x + (e[0] * sx + e[4] * sy + e[8] * sz) * half;
+            const wy = cube.y + (e[1] * sx + e[5] * sy + e[9] * sz) * half;
+            const wz = cube.z + (e[2] * sx + e[6] * sy + e[10] * sz) * half;
+            const r = Math.hypot(wx, wz);
+            const allowR = Math.max(0.02, spec.innerR(clamp(wy, spec.bottomY, spec.topY)) - 0.024);
+            if (r > allowR && r > 1e-5) {
+              const ov = r - allowR;
+              if (ov > maxOverflow) {
+                maxOverflow = ov;
+                pushX = -(wx / r) * ov;
+                pushZ = -(wz / r) * ov;
+              }
+            }
+          }
+          if (maxOverflow > 0) {
+            cube.x += pushX;
+            cube.z += pushZ;
+            const pl = Math.hypot(pushX, pushZ);
+            if (pl > 1e-5) {
+              const nx = -pushX / pl;
+              const nz = -pushZ / pl;
+              const outDot = cube.vx * nx + cube.vz * nz;
+              if (outDot > 0) {
+                cube.vx -= nx * outDot * 1.15;
+                cube.vz -= nz * outDot * 1.15;
+              }
+            }
+          } else {
+            break;
+          }
         }
       }
+    }
 
+    for (const cube of this.iceCubes) {
       cube.mesh.position.set(cube.x, cube.y, cube.z);
-    });
+    }
 
     // 5. Effervescent Carbonation Bubbles strictly inside innerR(y)
     this.bubbleGroup.visible = colors.carbonated && colors.totalMl > 10 && vesselType !== 'shaker';
@@ -1977,7 +2503,7 @@ export class BarRenderer3D {
   }
 
   _updateIceTongs(state, spec) {
-    const canAddMore = state.iceCount < state.recipe.targetIce + 2;
+    const canAddMore = state.iceCount < state.recipe.targetIce + 5;
     if (state.step !== 'ice' || !canAddMore) {
       this.tongsGroup.visible = false;
       return;
