@@ -1,0 +1,1491 @@
+/**
+ * Cocktail Atelier — Interactive Bartending State Machine & Controller
+ */
+
+import { RECIPES, INGREDIENTS, GARNISHES, GLASSWARE, mlToOz } from './recipes.js';
+import { sound } from './audio.js';
+import { BarRenderer3D } from './renderer3d.js';
+import { SensorManager } from './sensors.js';
+import { generateMomentsPoster } from './poster.js';
+
+const POETIC_NOTES = [
+  '今晚的月色很温柔，适合自己调一杯微醺。',
+  '加冰、量酒、摇晃，把一天的疲惫融进琥珀色里。',
+  '敬自由、敬微风，也敬刚刚好的 45ml。',
+  '生活偶尔需要一点酸甜平衡，就像今晚这一杯。',
+  '不出门也能拥有的 Speakeasy 深夜小酒馆。',
+];
+
+const STEP_LABELS = {
+  ice: '1.加冰',
+  jigger: '2.量酒',
+  shake: '3.摇和',
+  stir: '3.搅拌',
+  strain: '4.滤酒',
+  mixer: '4.倒饮',
+  garnish: '5.装饰',
+  complete: '6.成品',
+};
+
+const els = {
+  canvas: document.getElementById('bar-canvas'),
+  stageWrap: document.getElementById('stage-wrap'),
+  stepper: document.getElementById('stepper'),
+  hudName: document.getElementById('hud-name'),
+  hudMeta: document.getElementById('hud-meta'),
+  telemetryLabel: document.getElementById('telemetry-label'),
+  telemetryValue: document.getElementById('telemetry-value'),
+  stageToast: document.getElementById('stage-toast'),
+  gestureHint: document.getElementById('gesture-hint'),
+  gestureHintText: document.getElementById('gesture-hint-text'),
+  dock: document.getElementById('control-dock'),
+  btnMenu: document.getElementById('btn-menu'),
+  btnSensor: document.getElementById('btn-sensor'),
+  btnSound: document.getElementById('btn-sound'),
+  soundIconOn: document.getElementById('sound-icon-on'),
+  soundIconOff: document.getElementById('sound-icon-off'),
+  menuModal: document.getElementById('menu-modal'),
+  menuAmbientBg: document.getElementById('menu-ambient-bg'),
+  menuFilters: document.getElementById('menu-fs-filters'),
+  menuStage: document.getElementById('menu-stage'),
+  menuThumbs: document.getElementById('menu-thumbs'),
+  btnMenuPrev: document.getElementById('btn-menu-prev'),
+  btnMenuNext: document.getElementById('btn-menu-next'),
+  menuModalTitle: document.getElementById('menu-modal-title'),
+  menuModalBody: document.getElementById('menu-modal-body'),
+  btnCloseMenu: document.getElementById('btn-close-menu'),
+  shareModal: document.getElementById('share-modal'),
+  btnCloseShare: document.getElementById('btn-close-share'),
+  posterImg: document.getElementById('poster-img'),
+  inputBartender: document.getElementById('input-bartender'),
+  inputNote: document.getElementById('input-note'),
+  btnRandomNote: document.getElementById('btn-random-note'),
+  btnDownloadPoster: document.getElementById('btn-download-poster'),
+  btnCopyCaption: document.getElementById('btn-copy-caption'),
+};
+
+const renderer = new BarRenderer3D(els.canvas);
+const sensors = new SensorManager();
+
+const state = {
+  recipe: RECIPES[0],
+  stepsOrder: [],
+  step: 'ice',
+  activeVessel: 'shaker',
+  iceCount: 0,
+  vesselLayers: [],
+  shakerLayers: [],
+  completedJiggerIndices: new Set(),
+  completedMixerIndices: new Set(),
+  accuracyScores: [],
+
+  // Jigger interactive state
+  jigger: {
+    stepIndex: 0,
+    ingredient: null,
+    targetMl: 45,
+    currentMl: 0,
+    isPouring: false,
+    squeezeProgress: 0, // 0..1 lever compression for stainless-steel citrus squeezer
+    tipProgress: 0,
+    isTipping: false,
+  },
+
+  // Shake state
+  shakerClosed: false,
+  shakeProgress: 0, // 0..100
+  frostLevel: 0,    // 0..1
+  shakeOffsetX: 0,
+  shakeOffsetY: 0,
+  shakeAngle: 0,
+  autoShaking: false,
+
+  // Stir state
+  stirProgress: 0, // 0..100
+  stirAngle: 0,
+  stirVelocity: 0,
+  autoStirring: false,
+
+  // Strain state
+  isStraining: false,
+  strainProgress: 0, // 0..100
+  hasFoam: false,
+
+  // Mixer state
+  activeMixerIndex: 0,
+  activeMixer: null,
+  mixerTargetMl: 0,
+  mixerCurrentMl: 0,
+  isPouringMixer: false,
+  pourFlow01: 0,      // 0..1 dynamic flow rate driven by gravity tilt or drag
+  dragPourActive: false,
+  sensorPourActive: false,
+  gentlePourScore: 100,
+
+  // Garnish
+  garnishes: [],
+  scoreData: null,
+
+  // Interactive stainless ice tongs state (drag down from above & release!)
+  iceTongs: {
+    dragDown01: 0,
+    aimX: 0,
+    open01: 0,
+    hasCube: true,
+    reloading: false,
+  },
+};
+
+let toastTimer = null;
+function showToast(msg) {
+  els.stageToast.textContent = msg;
+  els.stageToast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    els.stageToast.classList.remove('show');
+  }, 1600);
+}
+
+function buildStepsOrder(recipe) {
+  const steps = ['ice', 'jigger'];
+  if (recipe.method === 'shake') {
+    steps.push('shake', 'strain');
+  } else if (recipe.method === 'stir') {
+    steps.push('stir');
+  }
+  if (recipe.mixerSteps && recipe.mixerSteps.length > 0) {
+    steps.push('mixer');
+  }
+  steps.push('garnish', 'complete');
+  return steps;
+}
+
+function startRecipe(recipe) {
+  sound.stopPour();
+  state.recipe = recipe;
+  state.stepsOrder = buildStepsOrder(recipe);
+  state.step = 'ice';
+  state.activeVessel = recipe.method === 'shake' ? 'shaker' : recipe.glass;
+  state.iceCount = 0;
+  state.vesselLayers = [];
+  state.shakerLayers = [];
+  state.completedJiggerIndices = new Set();
+  state.completedMixerIndices = new Set();
+  state.accuracyScores = [];
+  state.shakerClosed = false;
+  state.shakeProgress = 0;
+  state.frostLevel = 0;
+  state.shakeOffsetX = 0;
+  state.shakeOffsetY = 0;
+  state.shakeAngle = 0;
+  state.autoShaking = false;
+  state.stirProgress = 0;
+  state.stirAngle = 0;
+  state.stirVelocity = 0;
+  state.autoStirring = false;
+  state.isStraining = false;
+  state.strainProgress = 0;
+  state.hasFoam = false;
+  state.garnishes = [];
+  state.scoreData = null;
+
+  renderer.resetVesselParticles();
+  els.hudName.textContent = recipe.name;
+  els.hudMeta.textContent = `${recipe.en} · ${recipe.methodLabel}`;
+
+  enterStep('ice');
+}
+
+function enterStep(stepName) {
+  sound.stopPour();
+  state.step = stepName;
+  els.gestureHint.classList.add('hidden');
+
+  if (stepName === 'ice') {
+    state.iceTongs = { dragDown01: 0, aimX: 0, open01: 0, hasCube: true, reloading: false };
+    els.gestureHintText.textContent = '向下轻拉或轻点，松开不锈钢冰夹投入老冰';
+    els.gestureHint.classList.remove('hidden');
+  } else if (stepName === 'jigger') {
+    selectJiggerStep(0);
+    els.gestureHintText.textContent = sensors.active
+      ? '倾斜手机控速倒酒 · 鲜榨柠檬时下拉压柄'
+      : '长按或下拉画面倒酒 / 压榨鲜柠檬';
+    els.gestureHint.classList.remove('hidden');
+  } else if (stepName === 'shake') {
+    state.shakerClosed = true;
+    sound.playSnap();
+    els.gestureHintText.textContent = '摇一摇手机或在摇酒壶上快速上下滑动';
+    els.gestureHint.classList.remove('hidden');
+  } else if (stepName === 'stir') {
+    els.gestureHintText.textContent = '在 3D 杯口画圈搅拌，冰块随旋涡降温';
+    els.gestureHint.classList.remove('hidden');
+  } else if (stepName === 'strain') {
+    // Switch to serving glass!
+    state.shakerLayers = state.vesselLayers.map((l) => ({ ...l }));
+    state.vesselLayers = [];
+    state.activeVessel = state.recipe.glass;
+    state.strainProgress = 0;
+    renderer.resetVesselParticles();
+    if (state.recipe.glass !== 'coupe') {
+      const serveIceCount = state.recipe.glass === 'rocks' ? 4 : 6;
+      for (let i = 0; i < serveIceCount; i++) {
+        renderer.spawnIceCube(state.activeVessel, i);
+      }
+      sound.playIceClink(0.75, false);
+    }
+    els.gestureHintText.textContent = sensors.active
+      ? '向左倾斜手机或按住，滤冰缓注入杯'
+      : '按住滤冰器缓缓倒入预冷水晶杯';
+    els.gestureHint.classList.remove('hidden');
+  } else if (stepName === 'mixer') {
+    selectMixerStep(0);
+    els.gestureHintText.textContent = sensors.active
+      ? '轻倾手机慢倒，可拉出细腻分层与气泡'
+      : '按住或轻拖贴壁缓注饮料';
+    els.gestureHint.classList.remove('hidden');
+  } else if (stepName === 'complete') {
+    computeFinalScore();
+    sound.playSuccessChord();
+    renderer.addAromaSparkles(0, 2.0, 14);
+    els.gestureHintText.textContent = '左右滑动可 360° 转动欣赏成品';
+    els.gestureHint.classList.remove('hidden');
+  }
+
+  renderStepper();
+  renderDock();
+  updateTelemetry();
+}
+
+function renderStepper() {
+  const currIdx = state.stepsOrder.indexOf(state.step);
+  els.stepper.innerHTML = state.stepsOrder
+    .map((s, idx) => {
+      const cls = idx === currIdx ? 'active' : idx < currIdx ? 'done' : '';
+      return `<div class="step-pill ${cls}">${STEP_LABELS[s] || s}</div>`;
+    })
+    .join('');
+}
+
+function updateTelemetry() {
+  const r = state.recipe;
+  if (state.step === 'ice') {
+    els.telemetryLabel.textContent = state.activeVessel === 'shaker' ? '摇壶冰块' : '杯中冰块';
+    els.telemetryValue.textContent = `${state.iceCount} / ${r.targetIce} 颗`;
+  } else if (state.step === 'jigger') {
+    const j = state.jigger;
+    els.telemetryLabel.textContent = `目标 ${j.targetMl}ml (${mlToOz(j.targetMl)}oz)`;
+    els.telemetryValue.textContent = `${j.currentMl.toFixed(1)} ml`;
+  } else if (state.step === 'shake') {
+    const temp = Math.round(18 - (state.shakeProgress / 100) * 20);
+    els.telemetryLabel.textContent = '壶体温度 / 结霜';
+    els.telemetryValue.textContent = `${temp}°C · ${Math.round(state.shakeProgress)}%`;
+  } else if (state.step === 'stir') {
+    const temp = Math.round(16 - (state.stirProgress / 100) * 15);
+    els.telemetryLabel.textContent = '搅拌降温进度';
+    els.telemetryValue.textContent = `${temp}°C · ${Math.round(state.stirProgress)}%`;
+  } else if (state.step === 'strain') {
+    els.telemetryLabel.textContent = '滤冰注入进度';
+    els.telemetryValue.textContent = `${Math.round(state.strainProgress)}%`;
+  } else if (state.step === 'mixer') {
+    els.telemetryLabel.textContent = `目标 ${state.mixerTargetMl} ml`;
+    els.telemetryValue.textContent = `${Math.round(state.mixerCurrentMl)} ml`;
+  } else if (state.step === 'garnish') {
+    els.telemetryLabel.textContent = '已选装饰';
+    els.telemetryValue.textContent = `${state.garnishes.length} 项`;
+  } else if (state.step === 'complete' && state.scoreData) {
+    els.telemetryLabel.textContent = '调酒师评级';
+    els.telemetryValue.textContent = `${state.scoreData.rank} · ${state.scoreData.total}分`;
+  }
+}
+
+/* ============================================================
+   Step 1: Add Ice
+   ============================================================ */
+function addOneIce() {
+  if (state.step !== 'ice') return;
+  if (state.iceTongs.reloading) return;
+  if (state.iceCount >= state.recipe.targetIce + 3) {
+    showToast('杯中老冰已经装满啦');
+    return;
+  }
+  state.iceCount += 1;
+  state.iceTongs.reloading = true;
+  state.iceTongs.hasCube = false;
+  state.iceTongs.open01 = 1;
+
+  // Drop the crystal ice cube from the exact 3D tongs position above the glass!
+  const dropPos = renderer.getIceTongsWorldPos();
+  renderer.spawnIceCube(state.activeVessel, state.iceCount, dropPos);
+  sound.playSnap();
+  sensors.haptic(12);
+  setTimeout(() => {
+    sound.playIceClink(0.95, state.activeVessel === 'shaker');
+  }, 170);
+
+  // Snappy reload for next crystal ice block in the tongs from above
+  setTimeout(() => {
+    state.iceTongs.open01 = 0;
+    state.iceTongs.dragDown01 = 0;
+    state.iceTongs.aimX = 0;
+    state.iceTongs.hasCube = true;
+    state.iceTongs.reloading = false;
+  }, 260);
+
+  updateTelemetry();
+  if (state.iceCount === state.recipe.targetIce) {
+    showToast('满杯老冰就位 · 可开始量酒');
+    renderDock();
+  } else {
+    const btnNext = document.getElementById('btn-ice-next');
+    if (btnNext) btnNext.disabled = state.iceCount < Math.min(3, state.recipe.targetIce);
+  }
+}
+
+/* ============================================================
+   Step 2: Jigger Measurement & Tipping
+   ============================================================ */
+function isCitrusSqueezeIngredient(ingId) {
+  return ingId === 'lemon_juice' || ingId === 'lime_juice';
+}
+
+function selectJiggerStep(idx) {
+  const item = state.recipe.jiggerSteps[idx];
+  if (!item) return;
+  state.jigger = {
+    stepIndex: idx,
+    ingredient: item.ingredient,
+    targetMl: item.amount,
+    currentMl: 0,
+    isPouring: false,
+    squeezeProgress: 0,
+    tipProgress: 0,
+    isTipping: false,
+  };
+  renderDock();
+  updateTelemetry();
+}
+
+function startJiggerPour() {
+  if (state.step !== 'jigger' || state.jigger.isTipping) return;
+  if (state.jigger.currentMl >= 60) return;
+  state.jigger.isPouring = true;
+  if (isCitrusSqueezeIngredient(state.jigger.ingredient)) {
+    sound.startCitrusSqueeze();
+  } else {
+    sound.startPour(false);
+  }
+  const btn = document.getElementById('btn-jigger-pour');
+  if (btn) btn.classList.add('holding');
+}
+
+function stopJiggerPour() {
+  if (!state.jigger.isPouring) return;
+  state.jigger.isPouring = false;
+  sound.stopPour();
+  sound.stopCitrusSqueeze();
+  const btn = document.getElementById('btn-jigger-pour');
+  if (btn) btn.classList.remove('holding');
+
+  const diff = Math.abs(state.jigger.currentMl - state.jigger.targetMl);
+  if (state.jigger.currentMl >= 5) {
+    if (diff <= 3.5) {
+      showToast(isCitrusSqueezeIngredient(state.jigger.ingredient) ? '鲜榨完成 · 精准酸度' : 'Perfect Pour · 精准量取');
+    } else if (diff <= 8) {
+      showToast('很接近！可以倾倒入壶');
+    } else if (state.jigger.currentMl > state.jigger.targetMl) {
+      showToast('稍微多了一点，也可点击重倒');
+    }
+    renderDock();
+  }
+}
+
+function tipJiggerIntoVessel() {
+  if (state.jigger.isTipping || state.jigger.currentMl < 3) return;
+  state.jigger.isTipping = true;
+  state.jigger.tipProgress = 0;
+  sound.startPour(false);
+
+  // Record precision score for this ingredient
+  const diff = Math.abs(state.jigger.currentMl - state.jigger.targetMl);
+  const acc = Math.max(60, Math.round(100 - (diff / Math.max(15, state.jigger.targetMl)) * 75));
+  state.accuracyScores.push(acc);
+
+  const pouredAmount = state.jigger.currentMl;
+  const pouredIng = state.jigger.ingredient;
+  const stepIdx = state.jigger.stepIndex;
+
+  const start = performance.now();
+  const duration = 680;
+
+  function animateTip(now) {
+    const t = Math.min(1, (now - start) / duration);
+    state.jigger.tipProgress = t;
+    sound.updatePourPitch(t);
+
+    if (t > 0.35 && t < 0.92 && Math.random() < 0.45) {
+      renderer.pulseWave(1.6);
+    }
+
+    if (t < 1) {
+      requestAnimationFrame(animateTip);
+    } else {
+      sound.stopPour();
+      state.vesselLayers.push({ ingredient: pouredIng, amount: pouredAmount });
+      state.completedJiggerIndices.add(stepIdx);
+      state.jigger.isTipping = false;
+      state.jigger.tipProgress = 0;
+      state.jigger.currentMl = 0;
+      renderer.pulseWave(5);
+
+      // Advance to next unfinished jigger ingredient or next main step
+      const nextIdx = state.recipe.jiggerSteps.findIndex((_, i) => !state.completedJiggerIndices.has(i));
+      if (nextIdx !== -1) {
+        selectJiggerStep(nextIdx);
+      } else {
+        showToast('所有基酒与风味量取完成！');
+        const nextStep = state.stepsOrder[state.stepsOrder.indexOf('jigger') + 1];
+        setTimeout(() => enterStep(nextStep), 450);
+      }
+    }
+  }
+  requestAnimationFrame(animateTip);
+}
+
+/* ============================================================
+   Step 3A / 3B: Shake & Stir Gesture Handling
+   ============================================================ */
+let pointerDown = false;
+let lastPointer = null;
+let lastImpactTime = 0;
+
+function applyShakeImpulse(dx, dy) {
+  if (state.step !== 'shake' || state.shakeProgress >= 100) return;
+  const dist = Math.hypot(dx, dy);
+  if (dist < 4) return;
+
+  state.shakeOffsetX = Math.max(-24, Math.min(24, dx * 0.45));
+  state.shakeOffsetY = Math.max(-36, Math.min(36, dy * 0.55));
+  state.shakeAngle = Math.max(-0.24, Math.min(0.24, dx * 0.008));
+
+  state.shakeProgress = Math.min(100, state.shakeProgress + dist * 0.085);
+  state.frostLevel = Math.min(1, state.shakeProgress / 100);
+
+  const now = performance.now();
+  if (now - lastImpactTime > 115 && dist > 10) {
+    sound.playShakeImpact(Math.min(1.1, dist / 28));
+    sensors.haptic(14);
+    lastImpactTime = now;
+  }
+
+  updateShakeUI();
+  if (state.shakeProgress >= 100) {
+    finishShake();
+  }
+}
+
+function finishShake() {
+  state.autoShaking = false;
+  state.shakeOffsetX = 0;
+  state.shakeOffsetY = 0;
+  state.shakeAngle = 0;
+  state.hasFoam = state.recipe.hasFoam;
+  showToast('壶身已凝结白霜 · 准备滤冰缓注');
+  setTimeout(() => {
+    if (state.step === 'shake') enterStep('strain');
+  }, 650);
+}
+
+function applyStirImpulse(dx, dy) {
+  if (state.step !== 'stir' || state.stirProgress >= 100) return;
+  const dist = Math.hypot(dx, dy);
+  if (dist < 3) return;
+
+  state.stirVelocity = Math.min(3.5, state.stirVelocity + dist * 0.04);
+  state.stirAngle += dist * 0.065;
+  state.stirProgress = Math.min(100, state.stirProgress + dist * 0.095);
+  renderer.pulseWave(1.2);
+
+  const now = performance.now();
+  if (now - lastImpactTime > 260 && dist > 8) {
+    sound.playStirClink();
+    lastImpactTime = now;
+  }
+
+  updateStirUI();
+  if (state.stirProgress >= 100) {
+    finishStir();
+  }
+}
+
+function finishStir() {
+  state.autoStirring = false;
+  showToast('冰凉丝滑 · 酒体已充分融合');
+  const nextStep = state.stepsOrder[state.stepsOrder.indexOf('stir') + 1];
+  setTimeout(() => {
+    if (state.step === 'stir') enterStep(nextStep);
+  }, 650);
+}
+
+function updateShakeUI() {
+  const fill = document.getElementById('shake-meter-fill');
+  if (fill) fill.style.width = `${state.shakeProgress}%`;
+  updateTelemetry();
+}
+
+function updateStirUI() {
+  const fill = document.getElementById('stir-meter-fill');
+  if (fill) fill.style.width = `${state.stirProgress}%`;
+  updateTelemetry();
+}
+
+/* ============================================================
+   Step 4B: Mixer Pouring
+   ============================================================ */
+function selectMixerStep(idx) {
+  const item = state.recipe.mixerSteps[idx];
+  if (!item) return;
+  state.activeMixerIndex = idx;
+  state.activeMixer = item.ingredient;
+  state.mixerTargetMl = item.amount;
+  state.mixerCurrentMl = 0;
+  state.isPouringMixer = false;
+  renderDock();
+  updateTelemetry();
+}
+
+function startMixerPour() {
+  if (state.step !== 'mixer') return;
+  const ing = INGREDIENTS[state.activeMixer];
+  state.isPouringMixer = true;
+  sound.startPour(!!(ing && ing.carbonated));
+  const btn = document.getElementById('btn-mixer-pour');
+  if (btn) btn.classList.add('holding');
+}
+
+function stopMixerPour() {
+  if (!state.isPouringMixer) return;
+  state.isPouringMixer = false;
+  sound.stopPour();
+  const btn = document.getElementById('btn-mixer-pour');
+  if (btn) btn.classList.remove('holding');
+
+  if (state.mixerCurrentMl >= state.mixerTargetMl * 0.72) {
+    const diff = Math.abs(state.mixerCurrentMl - state.mixerTargetMl);
+    const acc = Math.max(65, Math.round(100 - (diff / Math.max(20, state.mixerTargetMl)) * 60));
+    state.accuracyScores.push(acc);
+    state.completedMixerIndices.add(state.activeMixerIndex);
+    showToast(diff <= 8 ? '恰到好处的黄金比例' : '注入完成');
+
+    const nextIdx = state.recipe.mixerSteps.findIndex((_, i) => !state.completedMixerIndices.has(i));
+    if (nextIdx !== -1) {
+      setTimeout(() => selectMixerStep(nextIdx), 350);
+    } else {
+      const nextStep = state.stepsOrder[state.stepsOrder.indexOf('mixer') + 1];
+      setTimeout(() => enterStep(nextStep), 500);
+    }
+  }
+}
+
+/* ============================================================
+   Step 5: Garnish & Final Score
+   ============================================================ */
+function toggleGarnish(garnishId) {
+  const idx = state.garnishes.indexOf(garnishId);
+  if (idx >= 0) {
+    state.garnishes.splice(idx, 1);
+  } else {
+    state.garnishes.push(garnishId);
+    sound.playSnap();
+    renderer.addAromaSparkles(renderer.width * 0.5, renderer.height * 0.36, 12);
+    const g = GARNISHES[garnishId];
+    if (g) showToast(`${g.name} · ${g.tip.slice(0, 14)}…`);
+  }
+  renderDock();
+  updateTelemetry();
+}
+
+function computeFinalScore() {
+  const avgAcc = state.accuracyScores.length
+    ? Math.round(state.accuracyScores.reduce((a, b) => a + b, 0) / state.accuracyScores.length)
+    : 94;
+  const chill = state.iceCount >= state.recipe.targetIce ? 98 : 86;
+  const recMatches = state.recipe.recommendedGarnishes.filter((g) => state.garnishes.includes(g)).length;
+  const garnishBonus = recMatches > 0 ? 96 + Math.min(4, recMatches * 2) : 85;
+  const total = Math.round(avgAcc * 0.5 + chill * 0.25 + garnishBonus * 0.25);
+  const rank = total >= 95 ? 'S' : total >= 88 ? 'A+' : total >= 80 ? 'A' : 'B';
+
+  const title = avgAcc >= 95
+    ? '黄金控流主理人'
+    : state.recipe.id === 'tequila_sunrise' && state.gentlePourScore >= 85
+    ? '晚霞分层艺术家'
+    : avgAcc < 82
+    ? '豪迈重手调酒师'
+    : '深夜微醺风味匠人';
+
+  state.scoreData = { total, accuracy: avgAcc, chill, garnishBonus, rank, title };
+}
+
+/* ============================================================
+   Bottom Interactive Dock Renderer
+   ============================================================ */
+function renderDock() {
+  const r = state.recipe;
+
+  if (state.step === 'ice') {
+    const ready = state.iceCount >= Math.min(2, r.targetIce);
+    els.dock.innerHTML = `
+      <div class="dock-header">
+        <span class="dock-title">壹 · 冰夹入冰</span>
+        <span class="dock-sub">在画面下拉松手或点击下方按钮（建议 ${r.targetIce} 颗）</span>
+      </div>
+      <div class="btn-row">
+        <button id="btn-add-ice" class="btn-secondary" type="button">松开冰夹投入老冰</button>
+        <button id="btn-ice-next" class="btn-primary" type="button" ${ready ? '' : 'disabled'}>下一步 · 量酒 →</button>
+      </div>
+    `;
+    document.getElementById('btn-add-ice').addEventListener('click', addOneIce);
+    document.getElementById('btn-ice-next').addEventListener('click', () => enterStep('jigger'));
+    return;
+  }
+
+  if (state.step === 'jigger') {
+    const j = state.jigger;
+    const ing = INGREDIENTS[j.ingredient];
+    const targetPct = Math.min(95, (j.targetMl / 60) * 100);
+    const fillPct = Math.min(100, (j.currentMl / 60) * 100);
+    const isOver = j.currentMl > j.targetMl + 6;
+    const hasLiquid = j.currentMl >= 5;
+
+    const shelfHtml = r.jiggerSteps
+      .map((s, idx) => {
+        const info = INGREDIENTS[s.ingredient];
+        const done = state.completedJiggerIndices.has(idx);
+        const active = idx === j.stepIndex;
+        return `
+          <button class="bottle-chip ${active ? 'active' : ''} ${done ? 'done' : ''}" data-jidx="${idx}" type="button">
+            <span class="bottle-name"><i class="bottle-dot" style="background:${info.hex}"></i>${info.name}</span>
+            <span class="bottle-target">${done ? '✓ 已注入' : `${s.amount}ml · ${mlToOz(s.amount)}oz`}</span>
+          </button>
+        `;
+      })
+      .join('');
+
+    els.dock.innerHTML = `
+      <div class="shelf-scroll">${shelfHtml}</div>
+      <div class="precision-bar-wrap">
+        <div class="precision-target-zone" style="left:${Math.max(0, targetPct - 5)}%;width:10%"></div>
+        <div class="precision-fill ${isOver ? 'over' : ''}" id="jigger-fill-bar" style="width:${fillPct}%"></div>
+      </div>
+      <div class="btn-row">
+        ${
+          hasLiquid
+            ? `
+          <button id="btn-jigger-reset" class="btn-secondary" style="flex:0.42" type="button">重来</button>
+          <button id="btn-jigger-tip" class="btn-primary" type="button">倾倒入${state.activeVessel === 'shaker' ? '摇酒壶' : '酒杯'} (${j.currentMl.toFixed(0)}ml)</button>
+        `
+            : isCitrusSqueezeIngredient(j.ingredient)
+            ? `
+          <button id="btn-jigger-pour" class="btn-hold" type="button">按住下压不锈钢榨汁器 · 鲜榨${j.ingredient === 'lemon_juice' ? '黄柠檬' : '青柠'}</button>
+        `
+            : `
+          <button id="btn-jigger-pour" class="btn-hold" type="button">按住倒入盎司杯 · ${ing ? ing.name : ''}</button>
+        `
+        }
+      </div>
+    `;
+
+    els.dock.querySelectorAll('.bottle-chip').forEach((el) => {
+      el.addEventListener('click', () => {
+        const idx = Number(el.dataset.jidx);
+        if (!state.completedJiggerIndices.has(idx)) selectJiggerStep(idx);
+      });
+    });
+
+    const pourBtn = document.getElementById('btn-jigger-pour');
+    if (pourBtn) {
+      pourBtn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        startJiggerPour();
+      });
+      window.addEventListener('pointerup', stopJiggerPour, { once: true });
+    }
+
+    const tipBtn = document.getElementById('btn-jigger-tip');
+    if (tipBtn) tipBtn.addEventListener('click', tipJiggerIntoVessel);
+
+    const resetBtn = document.getElementById('btn-jigger-reset');
+    if (resetBtn) {
+      resetBtn.addEventListener('click', () => {
+        state.jigger.currentMl = 0;
+        renderDock();
+        updateTelemetry();
+      });
+    }
+    return;
+  }
+
+  if (state.step === 'shake') {
+    els.dock.innerHTML = `
+      <div class="dock-header">
+        <span class="dock-title">叁 · 摇和降温发泡</span>
+        <span class="dock-sub">上下轻滑画面或按住辅助摇壶</span>
+      </div>
+      <div class="meter-track"><div class="meter-fill" id="shake-meter-fill" style="width:${state.shakeProgress}%"></div></div>
+      <div class="btn-row">
+        <button id="btn-hold-shake" class="btn-hold" type="button">按住节奏摇壶</button>
+      </div>
+    `;
+    const btn = document.getElementById('btn-hold-shake');
+    btn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      state.autoShaking = true;
+      btn.classList.add('holding');
+    });
+    const stopAuto = () => {
+      state.autoShaking = false;
+      btn.classList.remove('holding');
+    };
+    btn.addEventListener('pointerup', stopAuto);
+    btn.addEventListener('pointerleave', stopAuto);
+    btn.addEventListener('pointercancel', stopAuto);
+    return;
+  }
+
+  if (state.step === 'stir') {
+    els.dock.innerHTML = `
+      <div class="dock-header">
+        <span class="dock-title">叁 · 吧勺轻柔搅拌</span>
+        <span class="dock-sub">在杯口画圈或按住搅拌，保持酒体澄澈</span>
+      </div>
+      <div class="meter-track"><div class="meter-fill" id="stir-meter-fill" style="width:${state.stirProgress}%"></div></div>
+      <div class="btn-row">
+        <button id="btn-hold-stir" class="btn-hold" type="button">按住顺时针轻搅</button>
+      </div>
+    `;
+    const btn = document.getElementById('btn-hold-stir');
+    btn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      state.autoStirring = true;
+      btn.classList.add('holding');
+    });
+    const stopAuto = () => {
+      state.autoStirring = false;
+      btn.classList.remove('holding');
+    };
+    btn.addEventListener('pointerup', stopAuto);
+    btn.addEventListener('pointerleave', stopAuto);
+    btn.addEventListener('pointercancel', stopAuto);
+    return;
+  }
+
+  if (state.step === 'strain') {
+    const glassInfo = GLASSWARE[r.glass];
+    els.dock.innerHTML = `
+      <div class="dock-header">
+        <span class="dock-title">肆 · 滤冰缓注 · ${glassInfo ? glassInfo.name : ''}</span>
+        <span class="dock-sub">按住滤冰器缓缓倒入预冷酒杯</span>
+      </div>
+      <div class="meter-track"><div class="meter-fill" id="strain-meter-fill" style="width:${state.strainProgress}%"></div></div>
+      <div class="btn-row">
+        <button id="btn-hold-strain" class="btn-hold" type="button">按住滤冰倒入酒杯</button>
+      </div>
+    `;
+    const btn = document.getElementById('btn-hold-strain');
+    btn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      state.isStraining = true;
+      sound.startPour(false);
+      btn.classList.add('holding');
+    });
+    const stopStrain = () => {
+      if (!state.isStraining) return;
+      state.isStraining = false;
+      sound.stopPour();
+      btn.classList.remove('holding');
+    };
+    btn.addEventListener('pointerup', stopStrain);
+    btn.addEventListener('pointerleave', stopStrain);
+    btn.addEventListener('pointercancel', stopStrain);
+    return;
+  }
+
+  if (state.step === 'mixer') {
+    const ing = INGREDIENTS[state.activeMixer];
+    const pct = Math.min(100, (state.mixerCurrentMl / Math.max(1, state.mixerTargetMl)) * 100);
+    const chips = r.mixerSteps
+      .map((m, idx) => {
+        const info = INGREDIENTS[m.ingredient];
+        const done = state.completedMixerIndices.has(idx);
+        const active = idx === state.activeMixerIndex;
+        return `
+          <button class="bottle-chip ${active ? 'active' : ''} ${done ? 'done' : ''}" data-midx="${idx}" type="button">
+            <span class="bottle-name"><i class="bottle-dot" style="background:${info.hex}"></i>${info.name}</span>
+            <span class="bottle-target">${done ? '✓ 已注入' : `${m.amount}ml`}</span>
+          </button>
+        `;
+      })
+      .join('');
+
+    els.dock.innerHTML = `
+      <div class="shelf-scroll">${chips}</div>
+      <div class="meter-track"><div class="meter-fill" id="mixer-meter-fill" style="width:${pct}%"></div></div>
+      <div class="btn-row">
+        <button id="btn-mixer-pour" class="btn-hold" type="button">按住贴壁缓注 · ${ing ? ing.name : ''}</button>
+      </div>
+    `;
+    els.dock.querySelectorAll('.bottle-chip').forEach((el) => {
+      el.addEventListener('click', () => {
+        const idx = Number(el.dataset.midx);
+        if (!state.completedMixerIndices.has(idx)) selectMixerStep(idx);
+      });
+    });
+    const btn = document.getElementById('btn-mixer-pour');
+    btn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      startMixerPour();
+    });
+    const stop = () => stopMixerPour();
+    btn.addEventListener('pointerup', stop);
+    btn.addEventListener('pointerleave', stop);
+    btn.addEventListener('pointercancel', stop);
+    return;
+  }
+
+  if (state.step === 'garnish') {
+    const cards = Object.values(GARNISHES)
+      .map((g) => {
+        const selected = state.garnishes.includes(g.id);
+        const rec = r.recommendedGarnishes.includes(g.id);
+        return `
+          <button class="garnish-card ${selected ? 'selected' : ''} ${rec ? 'recommended' : ''}" data-gid="${g.id}" type="button">
+            <span class="g-icon">${g.svg}</span>
+            <span>${g.name}</span>
+          </button>
+        `;
+      })
+      .join('');
+
+    els.dock.innerHTML = `
+      <div class="dock-header">
+        <span class="dock-title">伍 · 闻香与点睛装饰</span>
+        <span class="dock-sub">自由搭配或点选宜搭风味装饰</span>
+      </div>
+      <div class="garnish-grid">${cards}</div>
+      <div class="btn-row">
+        <button id="btn-finish-cocktail" class="btn-primary" type="button">完成今晚特调</button>
+      </div>
+    `;
+    els.dock.querySelectorAll('.garnish-card').forEach((el) => {
+      el.addEventListener('click', () => toggleGarnish(el.dataset.gid));
+    });
+    document.getElementById('btn-finish-cocktail').addEventListener('click', () => enterStep('complete'));
+    return;
+  }
+
+  if (state.step === 'complete' && state.scoreData) {
+    const s = state.scoreData;
+    els.dock.innerHTML = `
+      <div class="score-summary">
+        <div class="score-rank-circle">${s.rank}</div>
+        <div class="score-metrics">
+          <div class="score-title">${s.title || r.name} · ${s.total} 分</div>
+          <div class="score-detail">控流精准 ${s.accuracy}% · 冰爽融合 ${s.chill}% · 颜值 ${s.garnishBonus}%</div>
+        </div>
+      </div>
+      <div class="btn-row">
+        <button id="btn-open-share" class="btn-primary" type="button">生成朋友圈手记海报</button>
+        <button id="btn-next-drink" class="btn-secondary" style="flex:0.56" type="button">换一杯</button>
+      </div>
+    `;
+    document.getElementById('btn-open-share').addEventListener('click', openShareModal);
+    document.getElementById('btn-next-drink').addEventListener('click', () => openMenuModal());
+  }
+}
+
+/* ============================================================
+   Full-Screen Immersive Interactive 3D Coverflow Cocktail Menu
+   ============================================================ */
+let activeMenuFilter = 'all';
+let menuActiveIdx = 0;
+let menuFilteredList = [...RECIPES];
+
+function openMenuModal() {
+  els.menuModal.classList.remove('hidden');
+  renderRecipeList();
+}
+
+function getFilteredRecipes() {
+  return RECIPES.filter((r) => {
+    if (activeMenuFilter === 'all') return true;
+    if (activeMenuFilter === 'color') return ['blue_lagoon', 'red_blue_neon', 'rainbow_paradise', 'tequila_sunrise'].includes(r.id);
+    return r.method === activeMenuFilter;
+  });
+}
+
+function setMenuIndex(newIdx) {
+  if (!menuFilteredList.length) return;
+  menuActiveIdx = (newIdx + menuFilteredList.length) % menuFilteredList.length;
+  updateMenuCarouselState();
+}
+
+function updateMenuCarouselState() {
+  const activeRecipe = menuFilteredList[menuActiveIdx];
+  if (activeRecipe && els.menuAmbientBg) {
+    els.menuAmbientBg.style.backgroundImage = `url('${activeRecipe.image}')`;
+  }
+
+  const cards = els.menuModalBody.querySelectorAll('.gallery-card');
+  const len = menuFilteredList.length;
+  cards.forEach((card, i) => {
+    card.classList.remove('is-active', 'is-prev', 'is-next', 'is-hidden');
+    if (i === menuActiveIdx) {
+      card.classList.add('is-active');
+    } else if (len > 1 && i === (menuActiveIdx - 1 + len) % len) {
+      card.classList.add('is-prev');
+      card.classList.remove('flipped');
+    } else if (len > 2 && i === (menuActiveIdx + 1) % len) {
+      card.classList.add('is-next');
+      card.classList.remove('flipped');
+    } else {
+      card.classList.add('is-hidden');
+      card.classList.remove('flipped');
+    }
+  });
+
+  if (els.menuThumbs) {
+    els.menuThumbs.querySelectorAll('.menu-thumb').forEach((t, i) => {
+      t.classList.toggle('active', i === menuActiveIdx);
+    });
+  }
+}
+
+function renderRecipeList() {
+  const filters = [
+    { id: 'all', label: `全部 ${RECIPES.length}` },
+    { id: 'color', label: '炫彩分层' },
+    { id: 'shake', label: '摇和' },
+    { id: 'build', label: '直调' },
+    { id: 'stir', label: '搅拌' },
+  ];
+
+  menuFilteredList = getFilteredRecipes();
+  if (menuActiveIdx >= menuFilteredList.length) menuActiveIdx = 0;
+
+  if (els.menuFilters) {
+    els.menuFilters.innerHTML = filters
+      .map((f) => `<button class="filter-pill ${activeMenuFilter === f.id ? 'active' : ''}" data-filter="${f.id}" type="button">${f.label}</button>`)
+      .join('');
+    els.menuFilters.querySelectorAll('[data-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        activeMenuFilter = btn.dataset.filter;
+        menuActiveIdx = 0;
+        renderRecipeList();
+      });
+    });
+  }
+
+  els.menuModalBody.innerHTML = menuFilteredList.map((r, idx) => {
+    const glassInfo = GLASSWARE[r.glass];
+    const allIngs = [...r.jiggerSteps, ...r.mixerSteps];
+    const garnishNames = r.recommendedGarnishes.map((id) => GARNISHES[id]?.name).filter(Boolean).join('、');
+
+    const formulaHtml = allIngs
+      .map((s) => {
+        const info = INGREDIENTS[s.ingredient];
+        return `<span class="formula-item">${info.name}<strong>${s.amount}ml</strong></span>`;
+      })
+      .join('');
+
+    const flavorHtml = [
+      ['甜度', r.flavor.sweet],
+      ['酸度', r.flavor.sour],
+      ['烈度', r.flavor.strong],
+      ['清爽', r.flavor.refresh],
+    ]
+      .map(([lbl, val]) => `
+        <div class="flavor-col">
+          <span>${lbl}</span>
+          <div class="flavor-track"><div class="flavor-fill" style="width:${(val / 5) * 100}%"></div></div>
+        </div>
+      `)
+      .join('');
+
+    return `
+      <article class="gallery-card" data-idx="${idx}">
+        <div class="gallery-card-inner">
+          <!-- Front Face: Editorial Hero Cocktail Card -->
+          <div class="gallery-face gallery-face-front">
+            <div class="recipe-hero" data-flip="${idx}">
+              <img src="${r.image}" alt="${r.name} ${r.en}" />
+              <div class="recipe-hero-overlay">
+                <div class="recipe-hero-top">
+                  <span class="recipe-no">${r.no || ''}</span>
+                  <span class="recipe-badge">${r.methodLabel} · ${glassInfo ? glassInfo.name.split(' ')[0] : ''}</span>
+                </div>
+                <div class="recipe-hero-title">
+                  <div>
+                    <span class="recipe-name">${r.name}</span>
+                    <span class="recipe-en">${r.en}</span>
+                  </div>
+                  <span class="recipe-abv">ABV ${r.abvEstimate}</span>
+                </div>
+              </div>
+            </div>
+            <div class="recipe-content">
+              <div class="recipe-origin">${r.origin || ''}</div>
+              <p class="recipe-tagline">${r.tagline}</p>
+              <div class="recipe-formula-box">${formulaHtml}</div>
+              <div class="flavor-bars">${flavorHtml}</div>
+              <div class="recipe-actions">
+                <button class="btn-secondary" data-flip="${idx}" type="button">翻转看教学</button>
+                <button class="btn-primary" data-play="${r.id}" type="button">开始调制</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Back Face: Full Real-World Recipe & Bartender Tutorial -->
+          <div class="gallery-face gallery-face-back">
+            <div class="recipe-hero-title">
+              <div>
+                <span class="recipe-name">${r.name}</span>
+                <span class="recipe-en">${r.en}</span>
+              </div>
+              <span class="recipe-no">${r.no || ''}</span>
+            </div>
+            <div class="back-scroll">
+              <div class="tutorial-section">
+                <h3>精准配方比例（现实可用）</h3>
+                <ul class="ingredient-list">
+                  ${allIngs
+                    .map((s) => {
+                      const info = INGREDIENTS[s.ingredient];
+                      return `<li><span>${info.name}</span><strong>${s.amount}ml / ${mlToOz(s.amount)}oz</strong></li>`;
+                    })
+                    .join('')}
+                  <li><span>推荐杯型</span><strong>${glassInfo ? glassInfo.name : ''}</strong></li>
+                  <li><span>推荐装饰</span><strong>${garnishNames}</strong></li>
+                </ul>
+              </div>
+              <div class="tutorial-section">
+                <h3>标准调酒步骤</h3>
+                <ol class="tutorial-steps">
+                  ${r.tutorial.map((t) => `<li>${t}</li>`).join('')}
+                </ol>
+              </div>
+              <div class="tip-box">
+                <strong>调酒师手记：</strong>${r.bartenderTip}
+              </div>
+            </div>
+            <div class="recipe-actions">
+              <button class="btn-secondary" data-flip="${idx}" type="button">← 返回封面</button>
+              <button class="btn-primary" data-play="${r.id}" type="button">立即试调</button>
+            </div>
+          </div>
+        </div>
+      </article>
+    `;
+  }).join('');
+
+  if (els.menuThumbs) {
+    els.menuThumbs.innerHTML = menuFilteredList
+      .map((r, i) => `<button class="menu-thumb ${i === menuActiveIdx ? 'active' : ''}" data-thumb="${i}" type="button" title="${r.name}"><img src="${r.image}" alt="${r.name}" /></button>`)
+      .join('');
+    els.menuThumbs.querySelectorAll('[data-thumb]').forEach((btn) => {
+      btn.addEventListener('click', () => setMenuIndex(Number(btn.dataset.thumb)));
+    });
+  }
+
+  // Click side card to center it; click flip button/photo to 3D-flip to recipe tutorial!
+  els.menuModalBody.querySelectorAll('.gallery-card').forEach((card) => {
+    card.addEventListener('click', (e) => {
+      const idx = Number(card.dataset.idx);
+      if (idx !== menuActiveIdx) {
+        setMenuIndex(idx);
+        return;
+      }
+      if (e.target.closest('[data-play]')) return;
+      if (e.target.closest('[data-flip]')) {
+        card.classList.toggle('flipped');
+        sound.playSnap();
+      }
+    });
+  });
+
+  els.menuModalBody.querySelectorAll('[data-play]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const rec = RECIPES.find((x) => x.id === btn.dataset.play);
+      if (rec) {
+        els.menuModal.classList.add('hidden');
+        startRecipe(rec);
+      }
+    });
+  });
+
+  updateMenuCarouselState();
+}
+
+// Swipe & Arrow navigation for the Full-Screen Interactive Menu
+let menuSwipeStartX = null;
+if (els.menuStage) {
+  els.menuStage.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('button')) return;
+    menuSwipeStartX = e.clientX;
+  });
+  els.menuStage.addEventListener('pointerup', (e) => {
+    if (menuSwipeStartX === null) return;
+    const dx = e.clientX - menuSwipeStartX;
+    menuSwipeStartX = null;
+    if (Math.abs(dx) > 42) {
+      setMenuIndex(dx < 0 ? menuActiveIdx + 1 : menuActiveIdx - 1);
+      sound.playSnap();
+    }
+  });
+}
+
+if (els.btnMenuPrev) {
+  els.btnMenuPrev.addEventListener('click', () => {
+    setMenuIndex(menuActiveIdx - 1);
+    sound.playSnap();
+  });
+}
+if (els.btnMenuNext) {
+  els.btnMenuNext.addEventListener('click', () => {
+    setMenuIndex(menuActiveIdx + 1);
+    sound.playSnap();
+  });
+}
+window.addEventListener('keydown', (e) => {
+  if (els.menuModal.classList.contains('hidden')) return;
+  if (e.key === 'ArrowLeft') setMenuIndex(menuActiveIdx - 1);
+  if (e.key === 'ArrowRight') setMenuIndex(menuActiveIdx + 1);
+  if (e.key === 'Escape') els.menuModal.classList.add('hidden');
+});
+
+/* ============================================================
+   WeChat Moments Share Poster Modal
+   ============================================================ */
+let latestPosterDataUrl = '';
+
+function refreshPoster() {
+  latestPosterDataUrl = generateMomentsPoster({
+    stageCanvas: els.canvas,
+    recipe: state.recipe,
+    scoreData: state.scoreData || { rank: 'S', total: 96, accuracy: 96, chill: 98 },
+    bartenderName: els.inputBartender.value.trim() || '主理人',
+    customNote: els.inputNote.value.trim(),
+  });
+  els.posterImg.src = latestPosterDataUrl;
+}
+
+function openShareModal() {
+  if (!els.inputNote.value) {
+    els.inputNote.value = POETIC_NOTES[Math.floor(Math.random() * POETIC_NOTES.length)];
+  }
+  refreshPoster();
+  els.shareModal.classList.remove('hidden');
+}
+
+/* ============================================================
+   Stage Pointer & Device Motion Events
+   ============================================================ */
+let pointerStart = null;
+
+els.stageWrap.addEventListener('pointerdown', (e) => {
+  pointerDown = true;
+  lastPointer = { x: e.clientX, y: e.clientY };
+  pointerStart = { x: e.clientX, y: e.clientY };
+});
+
+window.addEventListener('pointermove', (e) => {
+  if (!pointerDown || !lastPointer) return;
+  const dx = e.clientX - lastPointer.x;
+  const dy = e.clientY - lastPointer.y;
+  lastPointer = { x: e.clientX, y: e.clientY };
+
+  if (state.step === 'ice' && pointerStart && !state.iceTongs.reloading) {
+    const totalDown = e.clientY - pointerStart.y;
+    const totalRight = e.clientX - pointerStart.x;
+    state.iceTongs.dragDown01 = Math.max(0, Math.min(1, totalDown / 120));
+    state.iceTongs.aimX = Math.max(-0.4, Math.min(0.4, totalRight / 180));
+  } else if (state.step === 'shake') {
+    applyShakeImpulse(dx, dy);
+  } else if (state.step === 'stir') {
+    applyStirImpulse(dx, dy);
+  } else if (state.step === 'complete') {
+    renderer.addOrbitDelta(dx);
+  } else if (state.step === 'jigger' && pointerStart && !state.jigger.isTipping) {
+    // Drag downward to squeeze stainless citrus press, or drag left/down to tilt-pour bottle!
+    const totalDown = e.clientY - pointerStart.y;
+    const totalLeft = pointerStart.x - e.clientX;
+    const intensity = Math.max(0, Math.min(1, Math.max(totalDown, totalLeft) / 110));
+    if (intensity > 0.14) {
+      state.dragPourActive = true;
+      state.pourFlow01 = intensity;
+      if (!state.jigger.isPouring) startJiggerPour();
+    }
+  } else if (state.step === 'mixer' && pointerStart) {
+    const totalDown = e.clientY - pointerStart.y;
+    const totalLeft = pointerStart.x - e.clientX;
+    const intensity = Math.max(0, Math.min(1, Math.max(totalDown, totalLeft) / 110));
+    if (intensity > 0.14) {
+      state.dragPourActive = true;
+      state.pourFlow01 = intensity;
+      if (!state.isPouringMixer) startMixerPour();
+    }
+  }
+});
+
+window.addEventListener('pointerup', () => {
+  const wasIcePointer = pointerDown && state.step === 'ice' && pointerStart;
+  pointerDown = false;
+  lastPointer = null;
+  pointerStart = null;
+  if (wasIcePointer) {
+    addOneIce();
+  }
+  if (state.dragPourActive) {
+    state.dragPourActive = false;
+    state.pourFlow01 = 0;
+    if (state.step === 'jigger') stopJiggerPour();
+    if (state.step === 'mixer') stopMixerPour();
+  }
+});
+
+// Connect Mobile Accelerometer Shake via SensorManager
+sensors.onShakeImpulse = (dx, dy) => {
+  if (state.step === 'shake') {
+    applyShakeImpulse(dx * 3.5, dy * 3.5);
+  }
+};
+
+function updateSensorBadge() {
+  if (!els.btnSensor) return;
+  els.btnSensor.classList.toggle('active', !!sensors.active);
+  els.btnSensor.title = sensors.active ? '重力倾倒与摇一摇体感已开启' : '开启手机重力倾倒与摇一摇';
+}
+updateSensorBadge();
+
+if (els.btnSensor) {
+  els.btnSensor.addEventListener('click', async () => {
+    if (sensors.active) {
+      showToast('已开启重力倾倒与摇一摇体感');
+      return;
+    }
+    const ok = await sensors.requestAccess();
+    updateSensorBadge();
+    if (ok) {
+      showToast('体感已激活：歪手机可倒酒，摇一摇可 Shake');
+      sensors.haptic(20);
+    } else {
+      showToast('当前环境未开放传感器，可直接拖动/按住交互');
+    }
+  });
+}
+
+/* ============================================================
+   Header & Modal Button Bindings
+   ============================================================ */
+els.btnMenu.addEventListener('click', () => openMenuModal());
+els.btnCloseMenu.addEventListener('click', () => els.menuModal.classList.add('hidden'));
+els.menuModal.addEventListener('click', (e) => {
+  if (e.target === els.menuModal) els.menuModal.classList.add('hidden');
+});
+
+els.btnSound.addEventListener('click', () => {
+  sound.setMuted(!sound.muted);
+  els.soundIconOn?.classList.toggle('hidden', sound.muted);
+  els.soundIconOff?.classList.toggle('hidden', !sound.muted);
+});
+
+els.btnCloseShare.addEventListener('click', () => els.shareModal.classList.add('hidden'));
+els.shareModal.addEventListener('click', (e) => {
+  if (e.target === els.shareModal) els.shareModal.classList.add('hidden');
+});
+
+els.inputBartender.addEventListener('input', refreshPoster);
+els.inputNote.addEventListener('input', refreshPoster);
+els.btnRandomNote.addEventListener('click', () => {
+  els.inputNote.value = POETIC_NOTES[Math.floor(Math.random() * POETIC_NOTES.length)];
+  refreshPoster();
+});
+
+els.btnDownloadPoster.addEventListener('click', () => {
+  if (!latestPosterDataUrl) return;
+  const a = document.createElement('a');
+  a.href = latestPosterDataUrl;
+  a.download = `cocktail-${state.recipe.id}-${Date.now()}.png`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  showToast('已保存高清海报，快去发朋友圈吧！');
+});
+
+els.btnCopyCaption.addEventListener('click', async () => {
+  const note = els.inputNote.value.trim() || state.recipe.tagline;
+  const caption = `今晚特调：${state.recipe.name} (${state.recipe.en})\n${note}\n评级：${state.scoreData?.rank || 'S'} (${state.scoreData?.total || 96}分) · #微醺手记 #家庭调酒`;
+  try {
+    await navigator.clipboard.writeText(caption);
+    showToast('已复制朋友圈文案');
+  } catch {
+    showToast('请长按海报直接保存分享');
+  }
+});
+
+window.addEventListener('resize', () => renderer.resize());
+
+/* ============================================================
+   60fps Main Animation & Physics Loop
+   ============================================================ */
+let lastTime = performance.now();
+
+function tick(now) {
+  const dt = Math.min(0.05, (now - lastTime) / 1000);
+  lastTime = now;
+
+  // Mobile Gravity Tilt-to-Pour integration (DeviceOrientationEvent)
+  if (sensors.active && !state.dragPourActive) {
+    const tilt = sensors.tiltPour01;
+    if (state.step === 'jigger' && !isCitrusSqueezeIngredient(state.jigger.ingredient) && !state.jigger.isTipping) {
+      if (tilt > 0.08 && state.jigger.currentMl < 60) {
+        state.sensorPourActive = true;
+        state.pourFlow01 = tilt;
+        if (!state.jigger.isPouring) startJiggerPour();
+      } else if (state.sensorPourActive && tilt <= 0.05) {
+        state.sensorPourActive = false;
+        state.pourFlow01 = 0;
+        stopJiggerPour();
+      }
+    } else if (state.step === 'strain') {
+      if (tilt > 0.12 && state.strainProgress < 100) {
+        state.sensorPourActive = true;
+        state.pourFlow01 = tilt;
+        if (!state.isStraining) {
+          state.isStraining = true;
+          sound.startPour(false);
+        }
+      } else if (state.sensorPourActive && tilt <= 0.06) {
+        state.sensorPourActive = false;
+        state.pourFlow01 = 0;
+        state.isStraining = false;
+        sound.stopPour();
+      }
+    } else if (state.step === 'mixer') {
+      if (tilt > 0.08 && state.mixerCurrentMl < state.mixerTargetMl) {
+        state.sensorPourActive = true;
+        state.pourFlow01 = tilt;
+        if (!state.isPouringMixer) startMixerPour();
+      } else if (state.sensorPourActive && tilt <= 0.05) {
+        state.sensorPourActive = false;
+        state.pourFlow01 = 0;
+        stopMixerPour();
+      }
+    }
+  }
+
+  // Jigger pouring / stainless-steel citrus pressing loop
+  if (state.step === 'jigger') {
+    const isCitrus = isCitrusSqueezeIngredient(state.jigger.ingredient);
+    if (state.jigger.isPouring) {
+      const flowScale = state.pourFlow01 > 0.05 ? (0.45 + state.pourFlow01 * 1.15) : 1.0;
+      const rate = (isCitrus ? 19 : 24) * flowScale;
+      state.jigger.currentMl = Math.min(60, state.jigger.currentMl + rate * dt);
+      if (isCitrus) {
+        state.jigger.squeezeProgress = Math.min(1, state.jigger.squeezeProgress + 2.4 * dt);
+        sound.updateCitrusSqueeze(state.jigger.currentMl / Math.max(15, state.jigger.targetMl));
+      } else {
+        sound.updatePourPitch(state.jigger.currentMl / 60);
+      }
+      const bar = document.getElementById('jigger-fill-bar');
+      if (bar) {
+        bar.style.width = `${(state.jigger.currentMl / 60) * 100}%`;
+        bar.classList.toggle('over', state.jigger.currentMl > state.jigger.targetMl + 6);
+      }
+      updateTelemetry();
+      if (state.jigger.currentMl >= 60) {
+        stopJiggerPour();
+      }
+    } else if (state.jigger.squeezeProgress > 0) {
+      state.jigger.squeezeProgress = Math.max(0, state.jigger.squeezeProgress - 3.2 * dt);
+    }
+  }
+
+  // Auto-shake button loop
+  if (state.step === 'shake') {
+    if (state.autoShaking && state.shakeProgress < 100) {
+      const osc = Math.sin(now * 0.036);
+      applyShakeImpulse(osc * 14, Math.cos(now * 0.036) * 24);
+    } else {
+      state.shakeOffsetX *= Math.pow(0.001, dt);
+      state.shakeOffsetY *= Math.pow(0.001, dt);
+      state.shakeAngle *= Math.pow(0.001, dt);
+    }
+  }
+
+  // Auto-stir button loop
+  if (state.step === 'stir') {
+    if (state.autoStirring && state.stirProgress < 100) {
+      applyStirImpulse(14, 14);
+    } else {
+      state.stirVelocity *= Math.pow(0.04, dt);
+    }
+  }
+
+  // Straining from shaker into serving glass
+  if (state.step === 'strain' && state.isStraining && state.strainProgress < 100) {
+    state.strainProgress = Math.min(100, state.strainProgress + 48 * dt);
+    const ratio = state.strainProgress / 100;
+    state.vesselLayers = state.shakerLayers.map((l) => ({
+      ingredient: l.ingredient,
+      amount: l.amount * ratio,
+    }));
+    sound.updatePourPitch(ratio);
+    renderer.pulseWave(1.5);
+
+    const fill = document.getElementById('strain-meter-fill');
+    if (fill) fill.style.width = `${state.strainProgress}%`;
+    updateTelemetry();
+
+    if (state.strainProgress >= 100) {
+      state.isStraining = false;
+      sound.stopPour();
+      showToast('滤冰缓注完成 · 丝滑酒体呈现');
+      const nextStep = state.stepsOrder[state.stepsOrder.indexOf('strain') + 1];
+      setTimeout(() => enterStep(nextStep), 500);
+    }
+  }
+
+  // Mixer pouring loop
+  if (state.step === 'mixer' && state.isPouringMixer) {
+    const stepAdd = 42 * dt;
+    state.mixerCurrentMl = Math.min(state.mixerTargetMl * 1.15, state.mixerCurrentMl + stepAdd);
+
+    // Update or append active mixer in vesselLayers
+    let layer = state.vesselLayers.find((l) => l.ingredient === state.activeMixer && l._mixerIdx === state.activeMixerIndex);
+    if (!layer) {
+      layer = { ingredient: state.activeMixer, amount: 0, _mixerIdx: state.activeMixerIndex };
+      state.vesselLayers.push(layer);
+    }
+    layer.amount = state.mixerCurrentMl;
+
+    sound.updatePourPitch(Math.min(1, state.mixerCurrentMl / Math.max(1, state.mixerTargetMl)));
+    renderer.pulseWave(1.4);
+
+    const fill = document.getElementById('mixer-meter-fill');
+    if (fill) fill.style.width = `${Math.min(100, (state.mixerCurrentMl / Math.max(1, state.mixerTargetMl)) * 100)}%`;
+    updateTelemetry();
+
+    if (state.mixerCurrentMl >= state.mixerTargetMl) {
+      stopMixerPour();
+    }
+  }
+
+  renderer.update(dt, state);
+  renderer.render(state);
+  requestAnimationFrame(tick);
+}
+
+// Initialize scene and present the Luxury Cocktail Menu first so the guest chooses their drink!
+startRecipe(RECIPES[0]);
+openMenuModal();
+requestAnimationFrame(tick);
