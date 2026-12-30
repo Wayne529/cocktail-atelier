@@ -640,6 +640,13 @@ const VESSEL_SPECS = {
 
 const MAT_TOP_Y = 0.088;
 
+export const BAR_THEMES = [
+  { id: 'cedar', name: '暖木威士忌吧', en: 'Speakeasy Cedar', url: './assets/bar-bg.jpg', amb: 0xfff1dc, key: 0xfff6e8, rim: 0xeef6ff },
+  { id: 'tokyo', name: '东京高空夜景吧', en: 'Tokyo Midnight', url: './assets/bar-bg-tokyo.jpg', amb: 0xd8e4ff, key: 0xf4f0ff, rim: 0x8cc8ff },
+  { id: 'paris', name: '巴黎大理石沙龙', en: 'Parisian Salon', url: './assets/bar-bg-paris.jpg', amb: 0xfff0d6, key: 0xffe8c2, rim: 0xdff5ea },
+  { id: 'coastal', name: '暮色海滨微醺吧', en: 'Twilight Coast', url: './assets/bar-bg-coastal.jpg', amb: 0xe8e2f8, key: 0xffe6cc, rim: 0x9bdcff },
+];
+
 export class BarRenderer3D {
   constructor(canvas) {
     this.canvas = canvas;
@@ -678,14 +685,11 @@ export class BarRenderer3D {
     this.brushedTex = createBrushedSteelTexture();
     this.bottleLabelCache = new Map();
 
-    const texLoader = new THREE.TextureLoader();
-    texLoader.load('./assets/bar-bg.jpg', (tex) => {
-      tex.colorSpace = THREE.SRGBColorSpace;
-      this.bgTexture = tex;
-      this._fitBackgroundTexture();
-    });
+    this._bgTexCache = new Map();
+    this.currentThemeId = 'cedar';
 
     this._setupLights();
+    this.setBarTheme('cedar');
     this._setupSiliconeBarMat();
     this._setupVessels();
     this._setupLiquidAndFoam();
@@ -873,6 +877,75 @@ export class BarRenderer3D {
       clearExcept(rocks, keep);
       rocks.add(m);
     });
+
+    // 4. Tier-1 Hero Bar Tools (Ice Tongs, Bell Jigger, Hawthorne Shaker, Sculpted Citrus Half)
+    loader.load(`${base}ice_tongs.glb`, (gltf) => {
+      const m = gltf.scene;
+      tuneSteel(m);
+      const leftNode = m.getObjectByName('TongsArmLeft');
+      const rightNode = m.getObjectByName('TongsArmRight');
+      const keep = new Set([this.tongLeftArm, this.tongRightArm, this.tongsIceMesh].filter(Boolean));
+      clearExcept(this.tongsGroup, keep);
+      if (leftNode && this.tongLeftArm) {
+        clearExcept(this.tongLeftArm);
+        leftNode.position.set(0, 0, 0);
+        this.tongLeftArm.add(leftNode);
+      }
+      if (rightNode && this.tongRightArm) {
+        clearExcept(this.tongRightArm);
+        rightNode.position.set(0, 0, 0);
+        this.tongRightArm.add(rightNode);
+      }
+      this.tongsGroup.add(m);
+    });
+
+    loader.load(`${base}bell_jigger.glb`, (gltf) => {
+      const m = gltf.scene;
+      tuneSteel(m);
+      m.scale.set(1.0, 1.38 / 1.465, 1.0); // Match exact jiggerRimAnchor y=1.38
+      const cupCrystal = new THREE.MeshPhysicalMaterial({
+        color: 0xf4f8fc,
+        transparent: true,
+        opacity: 0.24,
+        roughness: 0.04,
+        metalness: 0.12,
+        clearcoat: 1.0,
+        envMapIntensity: 2.4,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      m.traverse((obj) => {
+        if (obj.isMesh && obj.name.includes('JiggerUpperCup')) {
+          obj.material = cupCrystal;
+          obj.renderOrder = 8;
+        }
+      });
+      const keep = new Set([this.jiggerRimAnchor, this.jiggerTargetRing, this.jiggerLiqMesh].filter(Boolean));
+      clearExcept(this.jiggerGroup, keep);
+      this.jiggerGroup.add(m);
+    });
+
+    loader.load(`${base}hawthorne_shaker.glb`, (gltf) => {
+      const m = gltf.scene;
+      tuneSteel(m);
+      const keep = new Set([this.shakerMouthAnchor].filter(Boolean));
+      clearExcept(this.strainShakerGroup, keep);
+      this.strainShakerGroup.add(m);
+    });
+
+    loader.load(`${base}citrus_half.glb`, (gltf) => {
+      const m = gltf.scene;
+      m.traverse((obj) => {
+        if (!obj.isMesh) return;
+        if (obj.name.includes('CitrusRind')) {
+          obj.material = this.citrusRindMat;
+        } else if (obj.name.includes('CitrusCutFace')) {
+          obj.material = this.citrusCutMat;
+        }
+      });
+      clearExcept(this.citrusHalfGroup);
+      this.citrusHalfGroup.add(m);
+    });
   }
 
   _fitBackgroundTexture() {
@@ -916,25 +989,50 @@ export class BarRenderer3D {
     this._fitBackgroundTexture();
   }
 
+  setBarTheme(themeId) {
+    const theme = BAR_THEMES.find((t) => t.id === themeId) || BAR_THEMES[0];
+    this.currentThemeId = theme.id;
+
+    if (this.ambLight) this.ambLight.color.setHex(theme.amb);
+    if (this.keyLight) this.keyLight.color.setHex(theme.key);
+    if (this.rimLight) this.rimLight.color.setHex(theme.rim);
+
+    if (this._bgTexCache.has(theme.url)) {
+      this.bgTexture = this._bgTexCache.get(theme.url);
+      this._fitBackgroundTexture();
+      return theme;
+    }
+
+    new THREE.TextureLoader().load(theme.url, (tex) => {
+      tex.colorSpace = THREE.SRGBColorSpace;
+      this._bgTexCache.set(theme.url, tex);
+      if (this.currentThemeId === theme.id) {
+        this.bgTexture = tex;
+        this._fitBackgroundTexture();
+      }
+    });
+    return theme;
+  }
+
   _setupLights() {
-    const amb = new THREE.AmbientLight(0xfff1dc, 0.55);
-    this.scene.add(amb);
+    this.ambLight = new THREE.AmbientLight(0xfff1dc, 0.55);
+    this.scene.add(this.ambLight);
 
     // Main warm key light
-    const key = new THREE.DirectionalLight(0xfff6e8, 2.3);
-    key.position.set(-3.2, 6.2, 4.2);
-    key.castShadow = true;
-    key.shadow.mapSize.set(1024, 1024);
-    key.shadow.radius = 4;
-    key.shadow.bias = -0.0005;
-    key.shadow.camera.near = 1;
-    key.shadow.camera.far = 14;
+    this.keyLight = new THREE.DirectionalLight(0xfff6e8, 2.3);
+    this.keyLight.position.set(-3.2, 6.2, 4.2);
+    this.keyLight.castShadow = true;
+    this.keyLight.shadow.mapSize.set(1024, 1024);
+    this.keyLight.shadow.radius = 4;
+    this.keyLight.shadow.bias = -0.0005;
+    this.keyLight.shadow.camera.near = 1;
+    this.keyLight.shadow.camera.far = 14;
     const d = 3.5;
-    key.shadow.camera.left = -d;
-    key.shadow.camera.right = d;
-    key.shadow.camera.top = d;
-    key.shadow.camera.bottom = -d;
-    this.scene.add(key);
+    this.keyLight.shadow.camera.left = -d;
+    this.keyLight.shadow.camera.right = d;
+    this.keyLight.shadow.camera.top = d;
+    this.keyLight.shadow.camera.bottom = -d;
+    this.scene.add(this.keyLight);
 
     // Warm jewel backlight behind glass
     this.backLight = new THREE.PointLight(0xffd28e, 4.8, 9);
@@ -942,9 +1040,9 @@ export class BarRenderer3D {
     this.scene.add(this.backLight);
 
     // Crisp right silver rim light for stainless steel & glass edges
-    const rim = new THREE.DirectionalLight(0xeef6ff, 1.5);
-    rim.position.set(4.0, 3.2, 2.2);
-    this.scene.add(rim);
+    this.rimLight = new THREE.DirectionalLight(0xeef6ff, 1.5);
+    this.rimLight.position.set(4.0, 3.2, 2.2);
+    this.scene.add(this.rimLight);
   }
 
   /**
@@ -2700,26 +2798,33 @@ export class BarRenderer3D {
         });
       }
     } else if (state.step === 'strain') {
-      // Tilted Stainless-Steel Shaker aligned via exact shakerMouthAnchor!
+      // Tilted Stainless-Steel Shaker solved in closed form so shakerMouthAnchor ALWAYS aims cleanly into glass center!
       this.strainShakerGroup.visible = true;
       const pouring = state.isStraining;
-      const tilt01 = pouring ? Math.max(0.55, state.pourFlow01 || 0.8) : 0.15;
-      const rotZ = 0.42 + tilt01 * 1.25;
+      const tilt01 = pouring ? Math.max(0.58, state.pourFlow01 || 0.82) : 0.12;
+      const rotZ = 0.52 + tilt01 * 1.02;
+      const ax = -0.50;
+      const ay = 1.88;
+      const rx = ax * Math.cos(rotZ) - ay * Math.sin(rotZ);
+      const ry = ax * Math.sin(rotZ) + ay * Math.cos(rotZ);
+      const targetMouthX = pouring ? 0.16 : 0.46;
+      const targetMouthY = MAT_TOP_Y + spec.topY + (pouring ? 0.44 : 0.62);
+
       this.strainShakerGroup.rotation.z = rotZ;
-      this.strainShakerGroup.position.set(1.18, MAT_TOP_Y + spec.topY + 0.52, 0.04);
+      this.strainShakerGroup.position.set(targetMouthX - rx, targetMouthY - ry, 0.04);
       this.strainShakerGroup.updateMatrixWorld(true);
 
       if (pouring) {
         const mouthWorld = new THREE.Vector3();
         this.shakerMouthAnchor.getWorldPosition(mouthWorld);
         const sColors = computeLiquidColors(state.shakerLayers.length ? state.shakerLayers : state.vesselLayers);
-        const endWorld = new THREE.Vector3(0, MAT_TOP_Y + Math.max(spec.bottomY + 0.1, liqTopY), 0);
+        const endWorld = new THREE.Vector3(0, MAT_TOP_Y + Math.max(spec.bottomY + 0.12, liqTopY), 0);
         const midWorld = new THREE.Vector3(
-          (mouthWorld.x + endWorld.x) * 0.5,
-          Math.max(mouthWorld.y, MAT_TOP_Y + spec.topY) - 0.05,
+          (mouthWorld.x + endWorld.x) * 0.5 - 0.03,
+          (mouthWorld.y + endWorld.y) * 0.5 + 0.10,
           0.02
         );
-        streams.push({ start: mouthWorld, mid: midWorld, end: endWorld, colorHex: sColors.streamHex, radius: 0.032 });
+        streams.push({ start: mouthWorld, mid: midWorld, end: endWorld, colorHex: sColors.streamHex, radius: 0.030 });
       }
     } else if (state.step === 'mixer') {
       const ing = INGREDIENTS[state.activeMixer];

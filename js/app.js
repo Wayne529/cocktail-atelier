@@ -4,7 +4,7 @@
 
 import { RECIPES, INGREDIENTS, GARNISHES, GLASSWARE, mlToOz } from './recipes.js';
 import { sound } from './audio.js';
-import { BarRenderer3D } from './renderer3d.js';
+import { BarRenderer3D, BAR_THEMES } from './renderer3d.js';
 import { SensorManager } from './sensors.js';
 import { generateMomentsPoster } from './poster.js';
 
@@ -39,6 +39,7 @@ const els = {
   gestureHint: document.getElementById('gesture-hint'),
   gestureHintText: document.getElementById('gesture-hint-text'),
   dock: document.getElementById('control-dock'),
+  btnTheme: document.getElementById('btn-theme'),
   btnMenu: document.getElementById('btn-menu'),
   btnSensor: document.getElementById('btn-sensor'),
   btnSound: document.getElementById('btn-sound'),
@@ -1295,37 +1296,57 @@ window.addEventListener('keydown', (e) => {
    WeChat Moments Share Poster Modal
    ============================================================ */
 let latestPosterDataUrl = '';
-let posterFontsReady = false;
 
-function ensurePosterFonts() {
-  if (posterFontsReady || !document.fonts?.load) return Promise.resolve();
+function collectPosterChineseText(recipe, bartenderName, customNote) {
+  const ingNames = [...(recipe.jiggerSteps || []), ...(recipe.mixerSteps || [])]
+    .map((s) => INGREDIENTS[s.ingredient]?.name || '')
+    .join('');
+  const gNames = (recipe.recommendedGarnishes || []).map((id) => GARNISHES[id]?.name || '').join('');
+  const glassName = GLASSWARE[recipe.glass]?.name || '';
+  return [
+    '微醺手记深夜特调档案配方风味图谱甜度酸度烈度清爽控流冰爽平衡调酒手记今晚主理人',
+    recipe.name || '',
+    recipe.tagline || '',
+    (recipe.tastingNotes || []).join(''),
+    recipe.bartenderTip || '',
+    ingNames,
+    gNames,
+    glassName,
+    bartenderName || '',
+    customNote || '',
+  ].join('');
+}
+
+function ensurePosterFonts(sampleText) {
+  if (!document.fonts?.load) return Promise.resolve();
+  // Pass exact Chinese text so unicode-range sliced webfonts actually download the needed CJK glyphs on mobile!
   return Promise.race([
-    Promise.all([
-      document.fonts.load('400 48px "Ma Shan Zheng"'),
-      document.fonts.load('400 28px "Long Cang"'),
-    ]).then(() => {
-      posterFontsReady = true;
-    }).catch(() => {}),
-    new Promise((resolve) => setTimeout(resolve, 1400)),
+    Promise.allSettled([
+      document.fonts.load('400 72px "Ma Shan Zheng"', sampleText),
+      document.fonts.load('400 28px "Long Cang"', sampleText),
+      document.fonts.load('italic 500 54px "Cormorant Garamond"', 'SA+POINTS'),
+    ]),
+    new Promise((resolve) => setTimeout(resolve, 4500)),
   ]);
 }
 
 function refreshPoster() {
   const posterSnap = renderer.capturePosterSnapshot(896, 740);
+  const bartenderName = els.inputBartender.value.trim() || '主理人';
+  const customNote = els.inputNote.value.trim();
   const renderNow = () => {
     latestPosterDataUrl = generateMomentsPoster({
       stageCanvas: posterSnap,
       recipe: state.recipe,
       scoreData: state.scoreData || { rank: 'S', total: 96, accuracy: 96, chill: 98 },
-      bartenderName: els.inputBartender.value.trim() || '主理人',
-      customNote: els.inputNote.value.trim(),
+      bartenderName,
+      customNote,
     });
     els.posterImg.src = latestPosterDataUrl;
   };
   renderNow();
-  if (!posterFontsReady) {
-    ensurePosterFonts().then(renderNow);
-  }
+  const sampleText = collectPosterChineseText(state.recipe, bartenderName, customNote);
+  ensurePosterFonts(sampleText).then(renderNow);
 }
 
 function openShareModal() {
@@ -1416,19 +1437,54 @@ function updateSensorBadge() {
 }
 updateSensorBadge();
 
+if (els.btnTheme) {
+  let themeIdx = Math.max(0, BAR_THEMES.findIndex((t) => t.id === localStorage.getItem('atelier_bar_theme')));
+  if (themeIdx > 0) renderer.setBarTheme(BAR_THEMES[themeIdx].id);
+  els.btnTheme.addEventListener('click', () => {
+    themeIdx = (themeIdx + 1) % BAR_THEMES.length;
+    const next = renderer.setBarTheme(BAR_THEMES[themeIdx].id);
+    try { localStorage.setItem('atelier_bar_theme', next.id); } catch (_) {}
+    sound.playTap();
+    showToast(`吧台氛围 · ${next.name}`);
+  });
+}
+
+// Default-ON sensors: on iOS 13+ HTTPS, automatically request permission on the user's very first tap
+// (e.g. tapping "开始调制" in the menu) so mobile tilt-pour & shake work seamlessly without extra clicks!
+let autoSensorTried = false;
+if (sensors.supported && sensors.needsPermission && !sensors.active && window.isSecureContext !== false) {
+  const autoActivateOnFirstTap = async () => {
+    if (autoSensorTried || sensors.active) return;
+    autoSensorTried = true;
+    const res = await sensors.requestAccess();
+    updateSensorBadge();
+    if (res.ok) {
+      showToast('已自动开启手机重力倾倒与摇一摇体感');
+      sensors.haptic(16);
+    }
+  };
+  window.addEventListener('click', autoActivateOnFirstTap, { once: true, capture: true });
+}
+
 if (els.btnSensor) {
   els.btnSensor.addEventListener('click', async () => {
     if (sensors.active) {
-      showToast('已开启重力倾倒与摇一摇体感');
+      sensors.disable();
+      updateSensorBadge();
+      showToast('已暂停手机体感（再点可重新开启）');
       return;
     }
-    const ok = await sensors.requestAccess();
+    const res = await sensors.requestAccess();
     updateSensorBadge();
-    if (ok) {
+    if (res.ok) {
       showToast('体感已激活：歪手机可倒酒，摇一摇可 Shake');
       sensors.haptic(20);
+    } else if (res.reason === 'insecure') {
+      showToast('手机重力体感需 HTTPS 环境，请用 GitHub Pages 链接打开');
+    } else if (res.reason === 'denied') {
+      showToast('未授予体感权限，请在浏览器设置中允许动作与方向访问');
     } else {
-      showToast('当前环境未开放传感器，可直接拖动/按住交互');
+      showToast('当前设备未检测到陀螺仪，可直接拖动/按住交互');
     }
   });
 }
@@ -1634,6 +1690,13 @@ function tick(now) {
   renderer.update(dt, state);
   renderer.render(state);
   requestAnimationFrame(tick);
+}
+
+// Register PWA Service Worker on production / HTTPS (skip localhost live-reload server)
+if ('serviceWorker' in navigator && !['localhost', '127.0.0.1'].includes(window.location.hostname)) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
+  });
 }
 
 // Initialize scene and present the Luxury Cocktail Menu first so the guest chooses their drink!
