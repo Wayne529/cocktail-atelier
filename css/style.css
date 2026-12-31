@@ -1720,6 +1720,286 @@ input {
   text-align: center;
 }
 
+/* ============================================================
+   Social Cheers ("干杯之约") Invite Banner, Modal & Dual-Glass Overlay
+   ============================================================ */
+.cheers-invite-banner {
+  position: relative;
+  z-index: 2;
+  max-width: 960px;
+  margin: 0 auto 8px;
+  width: calc(100% - 36px);
+  padding: 9px 14px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(212, 184, 138, 0.18), rgba(24, 20, 16, 0.78));
+  backdrop-filter: blur(26px);
+  -webkit-backdrop-filter: blur(26px);
+  border: 1px solid rgba(229, 216, 195, 0.36);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.cheers-banner-dot {
+  flex: 0 0 8px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #e9cfa0;
+  box-shadow: 0 0 10px rgba(233, 207, 160, 0.85);
+}
+
+.cheers-banner-text {
+  font-family: var(--font-serif-cn);
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ivory);
+}
+
+.cheers-stage-overlay {
+  position: fixed;
+  top: calc(82px + env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(440px, calc(100vw - 28px));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+  z-index: 11;
+}
+
+.cheers-vs-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: rgba(16, 14, 12, 0.56);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(218, 198, 168, 0.28);
+}
+
+.cheers-tag {
+  font-family: var(--font-serif-cn);
+  font-size: 12px;
+  color: var(--champagne-soft);
+  letter-spacing: 0.06em;
+}
+
+.cheers-tag.is-me {
+  color: var(--ivory);
+}
+
+.cheers-x {
+  font-family: var(--font-serif-en);
+  font-style: italic;
+  font-size: 14px;
+  color: var(--champagne);
+}
+
+.cheers-quote-pill {
+  font-family: var(--font-serif-cn);
+  font-size: 12px;
+  color: rgba(242, 236, 226, 0.82);
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.7);
+  text-align: center;
+}
+
+#cheers-modal {
+  z-index: 75;
+  align-items: center;
+}
+
+.cheers-sheet {
+  max-width: min(460px, 94vw);
+  background: rgba(22, 19, 16, 0.94);
+  backdrop-filter: blur(36px);
+  -webkit-backdrop-filter: blur(36px);
+}
+
+.cheers-modal-body {
+  padding: 14px 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cheers-summary-card {
+  padding: 10px 13px;
+  border-radius: 12px;
+  background: rgba(218, 198, 168, 0.08);
+  border: 1px solid rgba(218, 198, 168, 0.22);
+  font-family: var(--font-serif-cn);
+  font-size: 12.5px;
+  color: var(--champagne-soft);
+  line-height: 1.5;
+}
+
+.cheers-link-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* ============================================================
+   Bespoke Mood-to-Cocktail Studio ("灵感特调")
+   ============================================================ */
+.bespoke-trigger-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(229, 216, 195, 0.42);
+  background: linear-gradient(135deg, rgba(225, 204, 170, 0.24), rgba(168, 138, 96, 0.16));
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  color: var(--ivory);
+  font-family: var(--font-serif-cn);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.2s ease;
+}
+
+.bespoke-trigger-pill svg {
+  width: 14px;
+  height: 14px;
+  color: var(--champagne-soft);
+}
+
+.bespoke-trigger-pill:active {
+  transform: scale(0.96);
+}
+
+#bespoke-modal {
+  z-index: 78;
+  align-items: center;
+}
+
+.bespoke-sheet {
+  max-width: min(500px, 95vw);
+  max-height: 90dvh;
+  background: rgba(20, 17, 14, 0.95);
+  backdrop-filter: blur(40px);
+  -webkit-backdrop-filter: blur(40px);
+}
+
+.bespoke-modal-body {
+  padding: 14px 16px 18px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.bespoke-input-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+#input-bespoke-prompt {
+  width: 100%;
+  resize: none;
+  padding: 11px 13px;
+  border-radius: 12px;
+  border: 1px solid rgba(218, 198, 168, 0.26);
+  background: rgba(255, 250, 242, 0.05);
+  color: var(--ivory);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.5;
+  outline: none;
+}
+
+#input-bespoke-prompt:focus {
+  border-color: rgba(229, 216, 195, 0.62);
+}
+
+.bespoke-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.bespoke-chip {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(218, 198, 168, 0.2);
+  background: rgba(255, 250, 242, 0.04);
+  color: var(--stone);
+  font-size: 11px;
+  cursor: pointer;
+  transition: all 0.18s;
+}
+
+.bespoke-chip:hover,
+.bespoke-chip:active {
+  border-color: rgba(229, 216, 195, 0.5);
+  color: var(--ivory);
+}
+
+.bespoke-result {
+  padding: 14px;
+  border-radius: 14px;
+  background: linear-gradient(155deg, rgba(218, 198, 168, 0.10), rgba(16, 14, 12, 0.68));
+  border: 1px solid rgba(229, 216, 195, 0.34);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bespoke-res-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bespoke-res-name {
+  font-family: var(--font-serif-cn);
+  font-size: 20px;
+  color: var(--ivory);
+  letter-spacing: 0.1em;
+}
+
+.bespoke-res-en {
+  font-family: var(--font-serif-en);
+  font-style: italic;
+  font-size: 13px;
+  color: var(--champagne);
+}
+
+.bespoke-res-meta {
+  font-size: 11.5px;
+  color: var(--champagne-soft);
+  opacity: 0.88;
+}
+
+.bespoke-res-formula {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: rgba(14, 12, 10, 0.52);
+  border: 1px solid rgba(218, 198, 168, 0.18);
+  font-size: 12px;
+  color: var(--ivory);
+}
+
+.bespoke-res-tip {
+  font-size: 11.5px;
+  color: var(--stone);
+  line-height: 1.5;
+}
+
 .video-tut-thumb {
   position: relative;
   flex: 0 0 64px;
@@ -2086,4 +2366,355 @@ input {
   #poster-img {
     max-height: 68vh;
   }
+}
+
+/* ============================================================
+   Zero-Proof / Non-Alcoholic Mocktail Accents ("无酒精 · 驾车友好")
+   ============================================================ */
+.filter-pill.is-zero {
+  border-color: rgba(126, 200, 160, 0.34);
+  color: #bce4cd;
+  background: rgba(34, 68, 52, 0.28);
+}
+
+.filter-pill.is-zero.active {
+  background: rgba(126, 200, 160, 0.22);
+  border-color: rgba(154, 224, 185, 0.72);
+  color: #e6faee;
+}
+
+.recipe-abv.is-zero,
+.menu-list-abv.is-zero {
+  color: #c8f0d8;
+  background: rgba(24, 64, 46, 0.62);
+  border: 1px solid rgba(132, 210, 168, 0.42);
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+/* ============================================================
+   Venue Switcher (微醺酒吧 ↔ 手作咖啡厅) & Craft Café Badges
+   ============================================================ */
+.venue-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(18, 15, 12, 0.72);
+  border: 1px solid var(--champagne-dim);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+.venue-pill {
+  border: none;
+  background: transparent;
+  color: var(--stone);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  padding: 5px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.2s ease, color 0.2s ease;
+}
+
+.venue-pill.active {
+  background: linear-gradient(135deg, rgba(212, 188, 150, 0.26), rgba(168, 134, 88, 0.2));
+  color: var(--champagne-soft);
+  box-shadow: inset 0 0 0 1px rgba(212, 188, 150, 0.36);
+}
+
+.venue-pill[data-venue="cafe"].active {
+  background: linear-gradient(135deg, rgba(196, 140, 82, 0.34), rgba(114, 72, 36, 0.32));
+  color: #f6e2c4;
+  box-shadow: inset 0 0 0 1px rgba(218, 168, 108, 0.45);
+}
+
+.recipe-abv.is-cafe,
+.menu-list-abv.is-cafe {
+  color: #f5dfc0;
+  background: rgba(88, 52, 24, 0.72);
+  border: 1px solid rgba(218, 168, 108, 0.46);
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+@media (max-width: 560px) {
+  .menu-fs-header {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .venue-switch {
+    order: 3;
+    width: 100%;
+    justify-content: center;
+  }
+  .venue-pill {
+    flex: 1;
+    text-align: center;
+  }
+}
+
+/* ============================================================
+   Interactive Barista Latte Art Pouring Stage & Steam Controls
+   ============================================================ */
+.latte-art-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 22;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding-bottom: 108px;
+  pointer-events: none;
+}
+
+.latte-cup-outer {
+  position: relative;
+  width: min(296px, 72vw);
+  height: min(296px, 72vw);
+  pointer-events: auto;
+}
+
+.latte-cup-handle {
+  position: absolute;
+  right: -34px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 54px;
+  height: 44px;
+  border: 14px solid #e7dfd2;
+  border-left: none;
+  border-radius: 0 28px 28px 0;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.52), inset -3px 0 8px rgba(0, 0, 0, 0.16);
+}
+
+.latte-cup-rim {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  padding: 13px;
+  background: radial-gradient(circle at 32% 28%, #f7f3eb 0%, #dcd2c2 72%, #b9ac98 100%);
+  box-shadow:
+    0 24px 56px rgba(0, 0, 0, 0.72),
+    inset 0 2px 6px rgba(255, 255, 255, 0.8),
+    inset 0 -8px 16px rgba(62, 46, 30, 0.25);
+}
+
+#latte-art-canvas {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  display: block;
+  touch-action: none;
+  cursor: crosshair;
+  box-shadow: inset 0 6px 18px rgba(24, 10, 2, 0.55);
+}
+
+.latte-art-hint {
+  font-size: 11.5px;
+  color: var(--champagne-soft);
+  background: rgba(16, 13, 10, 0.74);
+  border: 1px solid var(--champagne-dim);
+  padding: 6px 14px;
+  border-radius: 999px;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.steam-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 11px;
+  color: var(--stone);
+}
+
+.steam-slider-row input[type="range"] {
+  flex: 1;
+  accent-color: #d6b684;
+  height: 6px;
+}
+
+.barista-metrics-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--champagne-soft);
+  padding: 0 2px;
+}
+
+.barista-metrics-row strong {
+  color: #f3d7a4;
+  font-weight: 600;
+}
+
+/* ============================================================
+   Custom DIY Cocktail Builder inside Bespoke Studio Modal
+   ============================================================ */
+.bespoke-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 10px 16px 0;
+}
+
+.bespoke-tab {
+  border: 1px solid rgba(218, 198, 168, 0.2);
+  background: rgba(255, 250, 242, 0.04);
+  color: var(--stone);
+  font-size: 12.5px;
+  letter-spacing: 0.06em;
+  padding: 8px 10px;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.bespoke-tab.active {
+  background: linear-gradient(135deg, rgba(225, 204, 170, 0.22), rgba(168, 138, 96, 0.14));
+  border-color: rgba(229, 216, 195, 0.52);
+  color: var(--ivory);
+  font-weight: 600;
+}
+
+.bespoke-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.diy-top-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+#input-diy-name {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(218, 198, 168, 0.26);
+  background: rgba(255, 250, 242, 0.05);
+  color: var(--ivory);
+  font-size: 13px;
+  outline: none;
+}
+
+#input-diy-name:focus {
+  border-color: rgba(229, 216, 195, 0.62);
+}
+
+.diy-live-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 11px;
+  border-radius: 10px;
+  background: rgba(218, 198, 168, 0.08);
+  border: 1px solid rgba(218, 198, 168, 0.22);
+  font-size: 11.5px;
+  color: var(--champagne-soft);
+}
+
+.diy-section {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.diy-sec-title {
+  font-size: 11.5px;
+  color: var(--champagne-soft);
+  letter-spacing: 0.04em;
+}
+
+.diy-chip-grid,
+.diy-method-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.diy-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(218, 198, 168, 0.22);
+  background: rgba(255, 250, 242, 0.04);
+  color: var(--stone);
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.diy-chip .diy-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.diy-chip.active {
+  background: rgba(218, 198, 168, 0.22);
+  border-color: rgba(229, 216, 195, 0.65);
+  color: var(--ivory);
+}
+
+.diy-selected-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.diy-qty-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(255, 250, 242, 0.045);
+  border: 1px solid rgba(218, 198, 168, 0.18);
+  font-size: 12px;
+  color: var(--ivory);
+}
+
+.diy-qty-ctrl {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.diy-qty-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1px solid rgba(218, 198, 168, 0.36);
+  background: rgba(255, 250, 242, 0.06);
+  color: var(--ivory);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.diy-qty-val {
+  min-width: 44px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  color: var(--champagne-soft);
+  font-size: 11.5px;
 }

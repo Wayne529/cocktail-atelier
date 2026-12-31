@@ -79,6 +79,27 @@
     <!-- Dynamic Toast Feedback -->
     <div class="stage-toast" id="stage-toast" aria-live="polite"></div>
 
+    <!-- Dual-Glass Cheers Stage Overlay (Nameplates & Shared Toast) -->
+    <div class="cheers-stage-overlay hidden" id="cheers-stage-overlay">
+      <div class="cheers-vs-row">
+        <span class="cheers-tag" id="cheers-left-tag">好友 · 威士忌酸</span>
+        <span class="cheers-x">×</span>
+        <span class="cheers-tag is-me" id="cheers-right-tag">我 · 蓝色泻湖</span>
+      </div>
+      <div class="cheers-quote-pill" id="cheers-quote-pill">「今晚月色刚好，敬自由！」</div>
+    </div>
+
+    <!-- Interactive Top-Down Latte Art Pouring Stage -->
+    <div class="latte-art-stage hidden" id="latte-art-stage">
+      <div class="latte-cup-outer">
+        <div class="latte-cup-handle"></div>
+        <div class="latte-cup-rim">
+          <canvas id="latte-art-canvas" width="420" height="420"></canvas>
+        </div>
+      </div>
+      <div class="latte-art-hint" id="latte-art-hint">在咖啡油脂表面拖动手指注入奶泡，最后向上收尾拉出纹路</div>
+    </div>
+
     <!-- Subtle Floating Gesture Hint -->
     <div class="gesture-hint hidden" id="gesture-hint">
       <div class="gesture-ring"></div>
@@ -96,10 +117,18 @@
 
     <header class="menu-fs-header">
       <div class="menu-fs-brand">
-        <span class="menu-fs-en">L’ATELIER DU BAR</span>
+        <span class="menu-fs-en" id="menu-brand-en">L’ATELIER DU BAR</span>
         <h2 class="menu-fs-title" id="menu-modal-title">微醺酒单</h2>
       </div>
+      <div class="venue-switch" id="venue-switch" role="tablist" aria-label="切换吧台空间">
+        <button class="venue-pill active" data-venue="bar" type="button" role="tab" aria-selected="true">微醺酒吧</button>
+        <button class="venue-pill" data-venue="cafe" type="button" role="tab" aria-selected="false">手作咖啡厅</button>
+      </div>
       <div class="menu-fs-actions">
+        <button class="bespoke-trigger-pill" id="btn-open-bespoke" type="button" title="输入今日心情，定制专属特调">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Z"/></svg>
+          <span>灵感特调</span>
+        </button>
         <button class="icon-circle" id="btn-menu-view" type="button" title="切换列表视图" aria-label="切换列表或画廊视图">
           <svg id="menu-view-icon-list" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round">
             <path d="M8 7h11M8 12h11M8 17h11M4.5 7h.01M4.5 12h.01M4.5 17h.01" />
@@ -116,6 +145,11 @@
         </button>
       </div>
     </header>
+
+    <div class="cheers-invite-banner hidden" id="cheers-invite-banner">
+      <div class="cheers-banner-dot"></div>
+      <div class="cheers-banner-text" id="cheers-banner-text"></div>
+    </div>
 
     <div class="menu-toolbar">
       <div class="menu-search-box">
@@ -205,6 +239,106 @@
             <button class="video-platform-btn is-dy" id="btn-video-app-dy" type="button"><span class="vp-dot"></span><span>抖音·红斌</span></button>
             <button class="video-platform-btn is-bili" id="btn-video-app-bili" type="button"><span class="vp-dot"></span><span>B站 App</span></button>
             <button class="video-platform-btn is-xhs" id="btn-video-app-xhs" type="button"><span class="vp-dot"></span><span>小红书</span></button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Invite a Friend to Cheers Modal -->
+  <div class="modal-backdrop hidden" id="cheers-modal" role="dialog" aria-modal="true" aria-label="邀请好友云干杯">
+    <div class="modal-sheet cheers-sheet">
+      <div class="modal-header">
+        <div>
+          <h2 class="modal-title">邀友云干杯 · Cheers</h2>
+          <p class="modal-sub">把你刚调好的这杯酒发给 TA，等 TA 也调好一杯就能 3D 碰杯</p>
+        </div>
+        <button class="close-btn" id="btn-close-cheers" type="button" aria-label="关闭">✕</button>
+      </div>
+      <div class="cheers-modal-body">
+        <div class="cheers-summary-card" id="cheers-summary-card"></div>
+        <div class="share-inputs">
+          <label class="field">
+            <span>你的称呼</span>
+            <input id="input-cheers-name" type="text" maxlength="12" value="主理人" placeholder="比如：阿伟 / Luna" />
+          </label>
+          <label class="field">
+            <span>干杯祝酒词</span>
+            <div class="note-row">
+              <input id="input-cheers-msg" type="text" maxlength="38" placeholder="写一句邀约干杯的话..." />
+              <button id="btn-random-cheers-msg" class="mini-gold-btn" type="button">换一句</button>
+            </div>
+          </label>
+        </div>
+        <div class="cheers-link-actions">
+          <button id="btn-copy-cheers-link" class="btn-primary" type="button">复制干杯邀请链接</button>
+          <button id="btn-preview-cheers" class="btn-secondary" type="button">先体验双杯碰杯</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bespoke Mixology Studio Modal ("灵感特调") -->
+  <div class="modal-backdrop hidden" id="bespoke-modal" role="dialog" aria-modal="true" aria-label="灵感特调 · 定制你的专属鸡尾酒">
+    <div class="modal-sheet bespoke-sheet">
+      <div class="modal-header">
+        <div>
+          <h2 class="modal-title">特调实验室 · Bespoke</h2>
+          <p class="modal-sub">输入心情一键生成，或自由搭配基酒、饮料与装饰亲手创作</p>
+        </div>
+        <button class="close-btn" id="btn-close-bespoke" type="button" aria-label="关闭">✕</button>
+      </div>
+      <div class="bespoke-tabs" id="bespoke-tabs" role="tablist">
+        <button class="bespoke-tab active" data-btab="prompt" type="button" role="tab">灵感生成</button>
+        <button class="bespoke-tab" data-btab="diy" type="button" role="tab">自由配方 DIY</button>
+      </div>
+      <div class="bespoke-modal-body">
+        <div id="bespoke-panel-prompt" class="bespoke-panel">
+          <div class="bespoke-input-wrap">
+            <textarea id="input-bespoke-prompt" rows="2" maxlength="90" placeholder="例如：刚加完班想喝点酸甜解腻带气泡的 / 今晚要开车来一杯无酒精特调 / 午后犯困来一杯果香咖啡…"></textarea>
+            <div class="bespoke-presets" id="bespoke-presets"></div>
+            <button id="btn-generate-bespoke" class="btn-primary" type="button">生成我的专属调酒方案</button>
+          </div>
+          <div class="bespoke-result hidden" id="bespoke-result"></div>
+        </div>
+
+        <div id="bespoke-panel-diy" class="bespoke-panel hidden">
+          <div class="diy-top-row">
+            <input id="input-diy-name" type="text" maxlength="16" placeholder="给你的特调起个名字（可选，如：仲夏夜之梦）" />
+            <div class="diy-live-summary" id="diy-live-summary">0 ml · ABV 0.0%</div>
+          </div>
+
+          <div class="diy-section">
+            <div class="diy-sec-title">1. 选择杯型与调制技法</div>
+            <div class="diy-chip-grid" id="diy-glass-grid"></div>
+            <div class="diy-method-row" id="diy-method-row">
+              <button class="diy-chip active" data-dmethod="build" type="button">直调分层 Build</button>
+              <button class="diy-chip" data-dmethod="shake" type="button">摇和冰爽 Shake</button>
+              <button class="diy-chip" data-dmethod="stir" type="button">搅拌顺滑 Stir</button>
+              <button class="diy-chip" id="btn-diy-foam" type="button">绵密泡沫</button>
+            </div>
+          </div>
+
+          <div class="diy-section">
+            <div class="diy-sec-title">2. 基酒 / 利口酒 / 酸甜基底（可多选，不选烈酒即 0% 无酒精）</div>
+            <div class="diy-chip-grid" id="diy-jigger-grid"></div>
+            <div class="diy-selected-list" id="diy-jigger-selected"></div>
+          </div>
+
+          <div class="diy-section">
+            <div class="diy-sec-title">3. 软饮 / 气泡水 / 果汁 / 奶底（可多选）</div>
+            <div class="diy-chip-grid" id="diy-mixer-grid"></div>
+            <div class="diy-selected-list" id="diy-mixer-selected"></div>
+          </div>
+
+          <div class="diy-section">
+            <div class="diy-sec-title">4. 装饰搭配（可多选）</div>
+            <div class="diy-chip-grid" id="diy-garnish-grid"></div>
+          </div>
+
+          <div class="btn-row">
+            <button id="btn-diy-reset" class="btn-secondary" style="flex:0.48" type="button">重置</button>
+            <button id="btn-diy-start" class="btn-primary" style="flex:1.52" type="button">立即开调这杯自定义特调！</button>
           </div>
         </div>
       </div>

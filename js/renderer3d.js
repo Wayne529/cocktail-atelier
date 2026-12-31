@@ -661,6 +661,14 @@ export const DYNAMIC_FX = [
   { id: 'none', name: '静谧' },
 ];
 
+export const CHEERS_FESTIVALS = [
+  { id: 'ny', name: '跨年烟花', badge: '跨年干杯纪念' },
+  { id: 'xmas', name: '圣诞飘雪', badge: '圣诞干杯纪念' },
+  { id: 'valentine', name: '浪漫玫瑰', badge: '微醺浪漫干杯' },
+  { id: 'bday', name: '生日礼花', badge: '生日干杯纪念' },
+  { id: 'bar', name: '经典吧台', badge: '今夜干杯纪念' },
+];
+
 export class BarRenderer3D {
   constructor(canvas) {
     this.canvas = canvas;
@@ -714,6 +722,8 @@ export class BarRenderer3D {
     this._setupGarnishGroup();
     this._setupStreamAndParticles();
     this._setupShowcaseFX();
+    this._setupFriendCheersGroup();
+    this._setupCoffeeStation();
 
     this.currentVesselType = null;
     this.resize();
@@ -960,6 +970,86 @@ export class BarRenderer3D {
       });
       clearExcept(this.citrusHalfGroup);
       this.citrusHalfGroup.add(m);
+    });
+
+    // 5. 3D Dual-Glass Cheers Stage Pack (Marble & Brass Coasters, Glowing Amber Candle Votives, Ice Bucket)
+    loader.load(`${base}cheers_stage.glb`, (gltf) => {
+      const m = gltf.scene;
+      tuneSteel(m);
+      m.traverse((obj) => {
+        if (!obj.isMesh || !obj.material) return;
+        if (obj.name.includes('VotiveAmberGlass')) {
+          obj.material.transparent = true;
+          obj.material.opacity = 0.42;
+          obj.material.depthWrite = false;
+          obj.renderOrder = 7;
+        } else if (obj.name.includes('CandleFlame')) {
+          obj.material.emissive = new THREE.Color(0xffb84d);
+          obj.material.emissiveIntensity = 2.6;
+        }
+      });
+      if (this.cheersPropsGroup) {
+        clearExcept(this.cheersPropsGroup);
+        this.cheersPropsGroup.add(m);
+      }
+    });
+
+    // 6. Specialty Barista Coffee Station Pack (Blender Sculpted)
+    loader.load(`${base}espresso_machine.glb`, (gltf) => {
+      const m = gltf.scene;
+      tuneSteel(m);
+      if (this.cafeMachineMeshSlot) {
+        clearExcept(this.cafeMachineMeshSlot);
+        this.cafeMachineMeshSlot.add(m);
+      }
+    });
+    loader.load(`${base}coffee_grinder.glb`, (gltf) => {
+      const m = gltf.scene;
+      tuneSteel(m);
+      if (this.cafeGrinderMeshSlot) {
+        clearExcept(this.cafeGrinderMeshSlot);
+        this.cafeGrinderMeshSlot.add(m);
+      }
+    });
+    loader.load(`${base}portafilter.glb`, (gltf) => {
+      const m = gltf.scene;
+      tuneSteel(m);
+      if (this.cafeGrindPfSlot) {
+        clearExcept(this.cafeGrindPfSlot);
+        this.cafeGrindPfSlot.add(m.clone());
+      }
+      if (this.cafeTampPfSlot) {
+        clearExcept(this.cafeTampPfSlot);
+        this.cafeTampPfSlot.add(m.clone());
+      }
+      if (this.cafeExtractPfSlot) {
+        clearExcept(this.cafeExtractPfSlot);
+        this.cafeExtractPfSlot.add(m.clone());
+      }
+    });
+    loader.load(`${base}coffee_tamper.glb`, (gltf) => {
+      const m = gltf.scene;
+      tuneSteel(m);
+      if (this.cafeTamperSlot) {
+        clearExcept(this.cafeTamperSlot);
+        this.cafeTamperSlot.add(m);
+      }
+    });
+    loader.load(`${base}coffee_scale.glb`, (gltf) => {
+      const m = gltf.scene;
+      tuneSteel(m);
+      if (this.cafeScaleSlot) {
+        clearExcept(this.cafeScaleSlot);
+        this.cafeScaleSlot.add(m);
+      }
+    });
+    loader.load(`${base}milk_pitcher.glb`, (gltf) => {
+      const m = gltf.scene;
+      tuneSteel(m);
+      if (this.cafePitcherSlot) {
+        clearExcept(this.cafePitcherSlot);
+        this.cafePitcherSlot.add(m);
+      }
     });
   }
 
@@ -1237,6 +1327,286 @@ export class BarRenderer3D {
     if (this.bokehGroup) this.bokehGroup.visible = fxId === 'bokeh';
     if (this.stardustGroup) this.stardustGroup.visible = fxId === 'stardust';
     if (this.rainGroup) this.rainGroup.visible = fxId === 'rain';
+  }
+
+  /**
+   * Companion 3D Cocktail Group for 2-Person Social Cheers ("干杯") Mode!
+   * Renders the inviter's exact glassware, liquid strata/color, foam & ice beside your glass.
+   */
+  _setupFriendCheersGroup() {
+    this.friendHeroGroup = new THREE.Group();
+    this.friendHeroGroup.position.set(-1.15, MAT_TOP_Y, 0);
+    this.friendHeroGroup.visible = false;
+    this.scene.add(this.friendHeroGroup);
+
+    // 3D Blender Cheers Stage Table Props (Marble Coasters, Amber Candle Votives, Champagne Chiller)
+    this.cheersPropsGroup = new THREE.Group();
+    this.cheersPropsGroup.position.set(0, MAT_TOP_Y, 0);
+    this.cheersPropsGroup.visible = false;
+    this.scene.add(this.cheersPropsGroup);
+
+    // Real flickering warm candle PointLights nested inside the two Blender candle votives!
+    this.candleLightL = new THREE.PointLight(0xffad42, 0, 5.5);
+    this.candleLightL.position.set(-1.72, MAT_TOP_Y + 0.56, -1.05);
+    this.scene.add(this.candleLightL);
+
+    this.candleLightR = new THREE.PointLight(0xffb85c, 0, 5.5);
+    this.candleLightR.position.set(1.76, MAT_TOP_Y + 0.52, -1.12);
+    this.scene.add(this.candleLightR);
+
+    this.cheersAnim = { active: false, t: 0, clinked: false, onClink: null };
+    this.cheersFestivalId = 'ny';
+
+    // Expanding luminous golden clink-halo ring at rim contact point!
+    this.clinkHaloMat = new THREE.MeshBasicMaterial({
+      color: 0xf7e3b5,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.clinkHalo = new THREE.Mesh(new THREE.RingGeometry(0.16, 0.23, 48), this.clinkHaloMat);
+    this.clinkHalo.position.set(0, MAT_TOP_Y + 2.25, 0.15);
+    this.clinkHalo.visible = false;
+    this.scene.add(this.clinkHalo);
+    this.clinkHaloLife = 0;
+
+    // 1. 3D New Year Fireworks bursts (3 simultaneous blooming shells behind the two glasses)
+    this.fireworksGroup = new THREE.Group();
+    this.fireworksGroup.visible = false;
+    this.fwShells = [];
+    const fwPalettes = [0xffd87a, 0xff8fab, 0x7dd3fc, 0xfde68a, 0xf9a8d4];
+    for (let s = 0; s < 3; s++) {
+      const particles = [];
+      for (let i = 0; i < 28; i++) {
+        const theta = (i / 28) * Math.PI * 2 + (s * 0.4);
+        const phi = ((i * 7) % 11) / 11 * Math.PI - Math.PI * 0.5;
+        const spd = 0.85 + (i % 4) * 0.32;
+        const mat = new THREE.SpriteMaterial({
+          map: this.orbTex,
+          color: fwPalettes[(s + i) % fwPalettes.length],
+          transparent: true,
+          opacity: 0,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        const sp = new THREE.Sprite(mat);
+        const sz = 0.12 + (i % 3) * 0.06;
+        sp.scale.set(sz, sz, 1);
+        this.fireworksGroup.add(sp);
+        particles.push({
+          sp,
+          vx: Math.cos(theta) * Math.cos(phi) * spd,
+          vy: Math.sin(theta) * Math.cos(phi) * spd,
+          vz: Math.sin(phi) * spd * 0.4,
+        });
+      }
+      this.fwShells.push({
+        cx: (s - 1) * 2.15,
+        cy: 2.75 + (s % 2) * 0.65,
+        cz: -2.4 - s * 0.3,
+        age: s * 0.85,
+        period: 2.45,
+        particles,
+      });
+    }
+    this.scene.add(this.fireworksGroup);
+
+    // 2. 3D Christmas Snowflakes
+    this.snowGroup = new THREE.Group();
+    this.snowGroup.visible = false;
+    this.snowFlakes = [];
+    for (let i = 0; i < 64; i++) {
+      const mat = new THREE.SpriteMaterial({
+        map: this.orbTex,
+        color: 0xf4f9ff,
+        transparent: true,
+        opacity: 0.45 + (i % 4) * 0.12,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const sp = new THREE.Sprite(mat);
+      const sz = 0.07 + (i % 4) * 0.038;
+      sp.scale.set(sz, sz, 1);
+      const x = ((i * 0.618) % 1 - 0.5) * 8.2;
+      const y = ((i * 0.413) % 1) * 5.2;
+      const z = -1.2 - (i % 6) * 0.38;
+      sp.position.set(x, y, z);
+      this.snowGroup.add(sp);
+      this.snowFlakes.push({ sp, x, y, z, spd: 0.42 + (i % 5) * 0.12, phase: i * 1.3 });
+    }
+    this.scene.add(this.snowGroup);
+
+    // 3. 3D Birthday Celebration Metallic Confetti
+    this.confettiGroup = new THREE.Group();
+    this.confettiGroup.visible = false;
+    this.confettiPieces = [];
+    const confColors = [0xf5d07a, 0xf472b6, 0x38bdf8, 0xfef3c7, 0xc084fc];
+    const confGeo = new THREE.PlaneGeometry(0.085, 0.045);
+    for (let i = 0; i < 52; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: confColors[i % confColors.length],
+        transparent: true,
+        opacity: 0.82,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const m = new THREE.Mesh(confGeo, mat);
+      const x = ((i * 0.713) % 1 - 0.5) * 7.4;
+      const y = ((i * 0.371) % 1) * 5.4;
+      const z = -1.1 - (i % 5) * 0.4;
+      m.position.set(x, y, z);
+      this.confettiGroup.add(m);
+      this.confettiPieces.push({ m, x, y, z, spd: 0.58 + (i % 4) * 0.16, rx: 2.2 + (i % 3), ry: 1.8 + (i % 4), phase: i });
+    }
+    this.scene.add(this.confettiGroup);
+  }
+
+  setCheersFestival(festId = 'ny') {
+    this.cheersFestivalId = festId;
+    if (this.fireworksGroup) this.fireworksGroup.visible = festId === 'ny';
+    if (this.snowGroup) this.snowGroup.visible = festId === 'xmas';
+    if (this.confettiGroup) this.confettiGroup.visible = festId === 'bday';
+
+    if (festId === 'ny') {
+      this.setShowcaseLight('golden');
+      this.setDynamicFx('stardust');
+    } else if (festId === 'xmas') {
+      this.setShowcaseLight('warm');
+      this.setDynamicFx('bokeh');
+      if (this.fxLightL) { this.fxLightL.color.setHex(0xe11d48); this.fxLightL.intensity = 3.2; }
+      if (this.fxLightR) { this.fxLightR.color.setHex(0xfbbf24); this.fxLightR.intensity = 3.8; }
+    } else if (festId === 'valentine') {
+      this.setShowcaseLight('warm');
+      this.setDynamicFx('bokeh');
+      if (this.fxLightL) { this.fxLightL.color.setHex(0xfb7185); this.fxLightL.intensity = 5.4; }
+      if (this.fxLightR) { this.fxLightR.color.setHex(0xf4a261); this.fxLightR.intensity = 4.6; }
+    } else if (festId === 'bday') {
+      this.setShowcaseLight('neon');
+      this.setDynamicFx('stardust');
+    } else {
+      this.setShowcaseLight('warm');
+      this.setDynamicFx('bokeh');
+    }
+  }
+
+  clearCheersFestival() {
+    if (this.fireworksGroup) this.fireworksGroup.visible = false;
+    if (this.snowGroup) this.snowGroup.visible = false;
+    if (this.confettiGroup) this.confettiGroup.visible = false;
+    if (this.clinkHalo) this.clinkHalo.visible = false;
+  }
+
+  setFriendDrink(friendData) {
+    // Clear previous friend glass meshes
+    while (this.friendHeroGroup.children.length > 0) {
+      this.friendHeroGroup.remove(this.friendHeroGroup.children[0]);
+    }
+    if (!friendData) {
+      this.friendHeroGroup.visible = false;
+      return;
+    }
+
+    const glassKey = VESSEL_SPECS[friendData.glass] ? friendData.glass : 'rocks';
+    const spec = VESSEL_SPECS[glassKey];
+    const isStemmed = ['coupe', 'margarita', 'martini', 'copa', 'hurricane', 'poco', 'flute'].includes(glassKey);
+    const wall = glassKey === 'rocks' ? 0.042 : glassKey === 'highball' ? 0.036 : 0.028;
+
+    const glassMeshGroup = this._buildGlassFromSpec(spec, wall, isStemmed, glassKey);
+    this.friendHeroGroup.add(glassMeshGroup);
+
+    // Build friend's flush liquid volume from their exact layers
+    const layers = Array.isArray(friendData.layers) && friendData.layers.length > 0
+      ? friendData.layers
+      : [{ ingredient: 'bourbon', amount: 60 }, { ingredient: 'lemon_juice', amount: 25 }];
+    const colors = computeLiquidColors(layers, !!friendData.hasFoam);
+    const liqTopY = spec.bottomY + (spec.topY - spec.bottomY - 0.025) * 0.92;
+
+    const segs = 28;
+    const pts = [new THREE.Vector2(0, spec.bottomY + 0.01)];
+    for (let i = 0; i <= segs; i++) {
+      const y = spec.bottomY + 0.01 + (liqTopY - spec.bottomY - 0.01) * (i / segs);
+      pts.push(new THREE.Vector2(Math.max(0.01, spec.innerR(y) - 0.012), y));
+    }
+    pts.push(new THREE.Vector2(0, liqTopY));
+    const liqGeo = new THREE.LatheGeometry(pts, 48);
+
+    // Vertex-colored stratification matching friend's real cocktail
+    const pos = liqGeo.attributes.position;
+    const colArr = new Float32Array(pos.count * 3);
+    const tmpC = new THREE.Color();
+    for (let i = 0; i < pos.count; i++) {
+      const y = pos.getY(i);
+      const t = clamp((y - spec.bottomY) / Math.max(0.01, liqTopY - spec.bottomY), 0, 1);
+      if (colors.strata && colors.strata.length >= 2) {
+        let s0 = colors.strata[0];
+        let s1 = colors.strata[colors.strata.length - 1];
+        for (let k = 0; k < colors.strata.length - 1; k++) {
+          if (t >= colors.strata[k].t && t <= colors.strata[k + 1].t) {
+            s0 = colors.strata[k];
+            s1 = colors.strata[k + 1];
+            break;
+          }
+        }
+        const localT = s1.t > s0.t ? clamp((t - s0.t) / (s1.t - s0.t), 0, 1) : 0;
+        tmpC.copy(s0.c).lerp(s1.c, localT);
+      } else {
+        tmpC.copy(colors.bottomColor).lerp(colors.color, Math.pow(t, 0.72));
+      }
+      colArr[i * 3] = tmpC.r;
+      colArr[i * 3 + 1] = tmpC.g;
+      colArr[i * 3 + 2] = tmpC.b;
+    }
+    liqGeo.setAttribute('color', new THREE.BufferAttribute(colArr, 3));
+
+    const liqMat = new THREE.MeshPhysicalMaterial({
+      vertexColors: true,
+      transparent: true,
+      opacity: colors.opacity,
+      roughness: colors.roughness,
+      metalness: 0.02,
+      clearcoat: 0.85,
+      emissive: colors.emissiveColor,
+      emissiveIntensity: 0.25,
+      depthWrite: false,
+    });
+    const liqMesh = new THREE.Mesh(liqGeo, liqMat);
+    liqMesh.renderOrder = 4;
+    this.friendHeroGroup.add(liqMesh);
+
+    // Optional silky foam crown
+    if (friendData.hasFoam) {
+      const topR = Math.max(0.05, spec.innerR(liqTopY) - 0.014);
+      const foam = new THREE.Mesh(
+        new THREE.CylinderGeometry(topR, topR * 0.98, 0.11, 36),
+        new THREE.MeshStandardMaterial({ color: 0xfff8ec, roughness: 0.82 })
+      );
+      foam.position.y = liqTopY + 0.055;
+      foam.renderOrder = 6;
+      this.friendHeroGroup.add(foam);
+    }
+
+    // Add 3 decorative crystal ice blocks inside non-stemmed-up glasses
+    if (!['coupe', 'margarita', 'martini'].includes(glassKey)) {
+      const iceSize = glassKey === 'rocks' ? 0.44 : 0.34;
+      const iceGeo = createChamferedIceGeo(iceSize);
+      for (let i = 0; i < 3; i++) {
+        const cube = new THREE.Mesh(iceGeo, this.iceMat);
+        const y = spec.bottomY + (liqTopY - spec.bottomY) * (0.28 + i * 0.28);
+        const off = Math.max(0.02, spec.innerR(y) - iceSize * 0.82);
+        cube.position.set(Math.cos(i * 2.2) * off * 0.55, y, Math.sin(i * 2.2) * off * 0.55);
+        cube.rotation.set(i * 0.45, i * 0.9, i * 0.35);
+        cube.renderOrder = 5;
+        this.friendHeroGroup.add(cube);
+      }
+    }
+
+    this.friendHeroGroup.visible = true;
+  }
+
+  triggerCheersClink(onClink = null) {
+    this.cheersAnim = { active: true, t: 0, clinked: false, onClink };
   }
 
   /**
@@ -2418,10 +2788,11 @@ export class BarRenderer3D {
     this._fitBackgroundTexture();
 
     const spec = VESSEL_SPECS[this.currentVesselType] || VESSEL_SPECS.highball;
+    const isDualCheers = !!this.friendHeroGroup?.visible;
     const spanY = spec.topY + 0.68;
-    const fov = 36;
-    const desiredH = spanY / 0.82;
-    const camZ = clamp(desiredH / (2 * Math.tan(THREE.MathUtils.degToRad(fov * 0.5))), 5.15, 6.25);
+    const fov = isDualCheers ? 40 : 36;
+    const desiredH = spanY / (isDualCheers ? 0.74 : 0.82);
+    const camZ = clamp(desiredH / (2 * Math.tan(THREE.MathUtils.degToRad(fov * 0.5))), isDualCheers ? 6.55 : 5.15, isDualCheers ? 7.45 : 6.25);
     const lookY = spec.topY * 0.54 + 0.08;
 
     this.camera.aspect = targetW / targetH;
@@ -2484,16 +2855,76 @@ export class BarRenderer3D {
       this._lastLiqKey = '';
     }
 
-    // 2. Position hero vessel cleanly on the silicone bar mat
-    const targetHeroX = state.step === 'jigger' ? -0.68 : 0;
-    this.heroGroup.position.x += (targetHeroX - this.heroGroup.position.x) * Math.min(1, dt * 8);
+    // 2. Position hero vessel cleanly on the silicone bar mat (or dual-glass Cheers clink!)
+    const isCheers = state.step === 'cheers' && this.friendHeroGroup?.visible;
+    if (this.cheersPropsGroup) this.cheersPropsGroup.visible = isCheers;
+    if (this.candleLightL && this.candleLightR) {
+      if (isCheers) {
+        this.candleLightL.intensity = 2.6 + Math.sin(this.time * 9.3) * 0.35 + Math.cos(this.time * 15.1) * 0.18;
+        this.candleLightR.intensity = 2.4 + Math.cos(this.time * 8.7) * 0.35 + Math.sin(this.time * 14.3) * 0.18;
+      } else {
+        this.candleLightL.intensity = 0;
+        this.candleLightR.intensity = 0;
+      }
+    }
+    if (isCheers) {
+      const coasterOffsetY = 0.056; // sit cleanly on top of the Blender marble coasters!
+      let lift = 0;
+      let lean = 0;
+      let sepX = 0.92;
+      if (this.cheersAnim?.active) {
+        this.cheersAnim.t += dt;
+        const p = this.cheersAnim.t;
+        // 0..0.48s: lift & glide inward to clink; 0.48..0.68s: gentle kiss/recoil; 0.68..1.35s: settle back gracefully
+        if (p < 0.48) {
+          const e = 1 - Math.pow(1 - p / 0.48, 3);
+          lift = e * 0.54;
+          lean = e * 0.24;
+          sepX = 0.92 - e * 0.34;
+        } else if (p < 0.66) {
+          if (!this.cheersAnim.clinked) {
+            this.cheersAnim.clinked = true;
+            this.addSplash(0, MAT_TOP_Y + 2.35, 0xfff0c8, 12);
+            this.pulseWave(7);
+            this.clinkHaloLife = 1.0;
+            if (this.clinkHalo) this.clinkHalo.visible = true;
+            if (typeof this.cheersAnim.onClink === 'function') this.cheersAnim.onClink();
+          }
+          const b = (p - 0.48) / 0.18;
+          lift = 0.54 - b * 0.06;
+          lean = 0.24 - Math.sin(b * Math.PI) * 0.05;
+          sepX = 0.58 + b * 0.08;
+        } else if (p < 1.38) {
+          const r = (p - 0.66) / 0.72;
+          const ease = 1 - Math.pow(1 - r, 2);
+          lift = 0.48 * (1 - ease);
+          lean = 0.24 * (1 - ease);
+          sepX = 0.66 + ease * 0.26;
+        } else {
+          this.cheersAnim.active = false;
+        }
+      }
+      this.friendHeroGroup.position.set(-sepX, MAT_TOP_Y + coasterOffsetY + lift, 0);
+      this.friendHeroGroup.rotation.z = -lean;
+      this.friendHeroGroup.rotation.y = Math.sin(this.time * 0.55) * 0.18;
 
-    if (state.step === 'complete') {
-      this.orbitTarget += dt * 0.34;
-      this.orbitAngle += (this.orbitTarget - this.orbitAngle) * Math.min(1, dt * 6);
-      this.heroGroup.rotation.y = this.orbitAngle;
+      this.heroGroup.position.set(sepX, MAT_TOP_Y + coasterOffsetY + lift, 0);
+      this.heroGroup.rotation.z = lean;
+      this.heroGroup.rotation.y = -Math.sin(this.time * 0.55) * 0.18;
     } else {
-      this.heroGroup.rotation.y += (0 - this.heroGroup.rotation.y) * Math.min(1, dt * 6);
+      if (this.friendHeroGroup) this.friendHeroGroup.visible = false;
+      const targetHeroX = state.step === 'jigger' ? -0.68 : 0;
+      this.heroGroup.position.x += (targetHeroX - this.heroGroup.position.x) * Math.min(1, dt * 8);
+      this.heroGroup.position.y = MAT_TOP_Y;
+      this.heroGroup.rotation.z = 0;
+
+      if (state.step === 'complete') {
+        this.orbitTarget += dt * 0.34;
+        this.orbitAngle += (this.orbitTarget - this.orbitAngle) * Math.min(1, dt * 6);
+        this.heroGroup.rotation.y = this.orbitAngle;
+      } else {
+        this.heroGroup.rotation.y += (0 - this.heroGroup.rotation.y) * Math.min(1, dt * 6);
+      }
     }
 
     // Stainless Shaker lid & frost transition (pure metallic 1.0 at 0 frost!)
@@ -2545,7 +2976,19 @@ export class BarRenderer3D {
       } else {
         this.foamMesh.visible = false;
       }
+
+      // Custom Latte Art Surface Texture mapped directly on top of finished 3D coffee cup!
+      if (this.latteArtDisc) {
+        const showLatteArt = !!(state.coffee?.latteArtApplied && this.latteArtTex && fillRatio > 0.14);
+        this.latteArtDisc.visible = showLatteArt;
+        if (showLatteArt) {
+          const topR = Math.max(0.05, spec.innerR(liqTopY) - 0.012);
+          this.latteArtDisc.scale.set(topR, topR, 1);
+          this.latteArtDisc.position.y = liqTopY + (state.hasFoam ? 0.122 : 0.016);
+        }
+      }
     } else {
+      if (this.latteArtDisc) this.latteArtDisc.visible = false;
       this.liquidMesh.visible = false;
       this.foamMesh.visible = false;
       this.causticMat.opacity = 0;
@@ -2789,6 +3232,49 @@ export class BarRenderer3D {
           r.x = r.x < -4.2 ? r.x + 8.0 : r.x;
         }
         r.mesh.position.set(r.x, r.y, r.z);
+      }
+    }
+
+    // Animate Expanding Golden Clink-Halo Ring
+    if (this.clinkHaloLife > 0 && this.clinkHalo) {
+      this.clinkHaloLife = Math.max(0, this.clinkHaloLife - dt * 1.45);
+      const prog = 1 - this.clinkHaloLife;
+      const sc = 0.7 + prog * 3.8;
+      this.clinkHalo.scale.set(sc, sc, 1);
+      this.clinkHaloMat.opacity = this.clinkHaloLife * 0.68;
+      if (this.clinkHaloLife <= 0) this.clinkHalo.visible = false;
+    }
+
+    // Animate 3D Festival Ambiance (Fireworks / Snowflakes / Confetti)
+    if (this.fireworksGroup?.visible) {
+      for (const sh of this.fwShells) {
+        sh.age = (sh.age + dt) % sh.period;
+        const p = sh.age / sh.period;
+        const fade = p < 0.12 ? p / 0.12 : Math.max(0, 1 - (p - 0.12) / 0.88);
+        for (const pt of sh.particles) {
+          const drag = 1 - p * 0.42;
+          const x = sh.cx + pt.vx * sh.age * drag;
+          const y = sh.cy + pt.vy * sh.age * drag - 0.38 * sh.age * sh.age;
+          const z = sh.cz + pt.vz * sh.age;
+          pt.sp.position.set(x, y, z);
+          pt.sp.material.opacity = fade * 0.88;
+        }
+      }
+    }
+    if (this.snowGroup?.visible) {
+      for (const f of this.snowFlakes) {
+        f.y -= f.spd * dt;
+        if (f.y < -0.2) f.y = 5.2;
+        f.sp.position.set(f.x + Math.sin(this.time * 0.9 + f.phase) * 0.28, f.y, f.z);
+      }
+    }
+    if (this.confettiGroup?.visible) {
+      for (const c of this.confettiPieces) {
+        c.y -= c.spd * dt;
+        if (c.y < -0.2) c.y = 5.2;
+        c.m.position.set(c.x + Math.sin(this.time * 1.4 + c.phase) * 0.22, c.y, c.z);
+        c.m.rotation.x += c.rx * dt;
+        c.m.rotation.y += c.ry * dt;
       }
     }
 
@@ -3091,7 +3577,274 @@ export class BarRenderer3D {
       }
     }
 
+    this._updateCoffeeStation(dt, state, streams);
     this._setStreams(streams);
+  }
+
+  /* ============================================================
+     3D Specialty Barista Coffee Station (Weigh / Grind / Tamp / Extract / Steam / Latte Art)
+     ============================================================ */
+  _setupCoffeeStation() {
+    this.coffeeStationGroup = new THREE.Group();
+    this.coffeeStationGroup.visible = false;
+    this.scene.add(this.coffeeStationGroup);
+
+    // 1. WEIGHING STATION (Precision Scale + Dosing Cup + Roasted Coffee Beans)
+    this.cafeWeighGroup = new THREE.Group();
+    this.cafeWeighGroup.position.set(0, MAT_TOP_Y, 0.1);
+    this.cafeScaleSlot = new THREE.Group();
+    this.cafeScaleSlot.scale.setScalar(1.38);
+    this.cafeWeighGroup.add(this.cafeScaleSlot);
+
+    // Matte ceramic dosing cup on top of scale
+    const cupGeo = new THREE.CylinderGeometry(0.42, 0.34, 0.52, 32, 1, true);
+    const cupMat = new THREE.MeshStandardMaterial({
+      color: 0x26211d,
+      roughness: 0.42,
+      metalness: 0.15,
+      side: THREE.DoubleSide,
+    });
+    const dosingCup = new THREE.Mesh(cupGeo, cupMat);
+    dosingCup.position.set(0, 0.42, -0.06);
+    this.cafeWeighGroup.add(dosingCup);
+    const cupBottom = new THREE.Mesh(new THREE.CircleGeometry(0.34, 32), cupMat);
+    cupBottom.rotation.x = -Math.PI / 2;
+    cupBottom.position.set(0, 0.17, -0.06);
+    this.cafeWeighGroup.add(cupBottom);
+
+    // 36 sculpted roasted coffee beans piled inside dosing cup (revealed by grams!)
+    const beanGeo = new THREE.SphereGeometry(0.062, 10, 8);
+    beanGeo.scale(1.0, 0.62, 1.38);
+    const beanMat = new THREE.MeshStandardMaterial({ color: 0x3b2010, roughness: 0.36, metalness: 0.08 });
+    this.cafeBeans = [];
+    for (let i = 0; i < 36; i++) {
+      const m = new THREE.Mesh(beanGeo, beanMat);
+      const layer = Math.floor(i / 10);
+      const ang = (i * 2.39996) % (Math.PI * 2);
+      const rad = ((i % 10) / 10) * 0.25;
+      m.position.set(Math.cos(ang) * rad, 0.22 + layer * 0.075, -0.06 + Math.sin(ang) * rad);
+      m.rotation.set((i * 1.1) % 3, (i * 1.7) % 6, (i * 0.9) % 3);
+      m.visible = false;
+      this.cafeWeighGroup.add(m);
+      this.cafeBeans.push(m);
+    }
+    this.coffeeStationGroup.add(this.cafeWeighGroup);
+
+    // 2. GRINDING STATION (Single-Dose Burr Grinder + Bottomless Portafilter + Fluffy Grounds Mound)
+    this.cafeGrindGroup = new THREE.Group();
+    this.cafeGrindGroup.position.set(0, MAT_TOP_Y, 0.05);
+    this.cafeGrinderMeshSlot = new THREE.Group();
+    this.cafeGrinderMeshSlot.scale.setScalar(1.42);
+    this.cafeGrinderMeshSlot.position.set(0, 0, -0.35);
+    this.cafeGrindGroup.add(this.cafeGrinderMeshSlot);
+
+    this.cafeGrindPfSlot = new THREE.Group();
+    this.cafeGrindPfSlot.scale.setScalar(1.15);
+    this.cafeGrindPfSlot.position.set(0, 0.42, 0.36);
+    this.cafeGrindGroup.add(this.cafeGrindPfSlot);
+
+    const groundsMat = new THREE.MeshStandardMaterial({ color: 0x3a2011, roughness: 0.94, metalness: 0.02 });
+    this.cafeGrindMound = new THREE.Mesh(new THREE.SphereGeometry(0.24, 24, 16), groundsMat);
+    this.cafeGrindMound.position.set(0, 0.56, 0.36);
+    this.cafeGrindMound.scale.set(1, 0.05, 1);
+    this.cafeGrindMound.visible = false;
+    this.cafeGrindGroup.add(this.cafeGrindMound);
+
+    // Falling coffee grounds stream particles
+    this.grindParticles = [];
+    const gpGeo = new THREE.SphereGeometry(0.018, 6, 6);
+    for (let i = 0; i < 18; i++) {
+      const p = new THREE.Mesh(gpGeo, groundsMat);
+      p.visible = false;
+      this.cafeGrindGroup.add(p);
+      this.grindParticles.push({ mesh: p, phase: i / 18 });
+    }
+    this.coffeeStationGroup.add(this.cafeGrindGroup);
+
+    // 3. TAMPING STATION (Portafilter + Fluffy -> Compacted Puck + Calibrated Tamper)
+    this.cafeTampGroup = new THREE.Group();
+    this.cafeTampGroup.position.set(0, MAT_TOP_Y, 0.1);
+    this.cafeTampPfSlot = new THREE.Group();
+    this.cafeTampPfSlot.scale.setScalar(1.65);
+    this.cafeTampPfSlot.position.set(-0.22, 0.08, 0);
+    this.cafeTampGroup.add(this.cafeTampPfSlot);
+
+    this.cafeTampMound = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.37, 0.22, 32), groundsMat);
+    this.cafeTampMound.position.set(-0.22, 0.32, 0);
+    this.cafeTampGroup.add(this.cafeTampMound);
+
+    this.cafeTamperSlot = new THREE.Group();
+    this.cafeTamperSlot.scale.setScalar(1.65);
+    this.cafeTamperSlot.position.set(-0.22, 1.05, 0);
+    this.cafeTampGroup.add(this.cafeTamperSlot);
+    this.coffeeStationGroup.add(this.cafeTampGroup);
+
+    // 4. ESPRESSO MACHINE & STEAM STATION (Semi-Automatic E61 Machine + Locked Portafilter + Milk Pitcher)
+    this.cafeMachineGroup = new THREE.Group();
+    this.cafeMachineGroup.position.set(0, MAT_TOP_Y, -0.32);
+    this.cafeMachineMeshSlot = new THREE.Group();
+    this.cafeMachineMeshSlot.scale.setScalar(1.42);
+    this.cafeMachineGroup.add(this.cafeMachineMeshSlot);
+
+    this.cafeExtractPfSlot = new THREE.Group();
+    this.cafeExtractPfSlot.scale.setScalar(1.0);
+    this.cafeExtractPfSlot.position.set(0, 1.24, 0.40);
+    this.cafeExtractPfSlot.rotation.y = -0.32;
+    this.cafeMachineGroup.add(this.cafeExtractPfSlot);
+
+    this.cafePitcherSlot = new THREE.Group();
+    this.cafePitcherSlot.scale.setScalar(1.18);
+    this.cafePitcherSlot.position.set(0.76, 0.56, 0.52);
+    this.cafePitcherSlot.rotation.z = 0.22;
+    this.cafePitcherSlot.visible = false;
+    this.cafeMachineGroup.add(this.cafePitcherSlot);
+
+    // Steaming milk surface inside pitcher
+    const milkSurfMat = new THREE.MeshStandardMaterial({ color: 0xf7f2e6, roughness: 0.16, metalness: 0.04 });
+    this.cafePitcherMilk = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.21, 0.04, 24), milkSurfMat);
+    this.cafePitcherMilk.position.set(0, 0.42, 0);
+    this.cafePitcherSlot.add(this.cafePitcherMilk);
+
+    // Volumetric steam puffs around steam wand
+    const puffGeo = new THREE.SphereGeometry(0.11, 10, 8);
+    const puffMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.24, depthWrite: false });
+    this.steamPuffs = [];
+    for (let i = 0; i < 12; i++) {
+      const p = new THREE.Mesh(puffGeo, puffMat.clone());
+      p.visible = false;
+      this.cafeMachineGroup.add(p);
+      this.steamPuffs.push({ mesh: p, phase: i / 12 });
+    }
+    this.coffeeStationGroup.add(this.cafeMachineGroup);
+
+    // 5. Custom Latte Art Top Surface Disc attached inside heroGroup
+    this.latteArtTex = null;
+    this.latteArtMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.34,
+      metalness: 0.02,
+      transparent: true,
+      opacity: 0.98,
+    });
+    this.latteArtDisc = new THREE.Mesh(new THREE.CircleGeometry(1, 48), this.latteArtMat);
+    this.latteArtDisc.rotation.x = -Math.PI / 2;
+    this.latteArtDisc.visible = false;
+    this.latteArtDisc.renderOrder = 6;
+    this.heroGroup.add(this.latteArtDisc);
+  }
+
+  setLatteArtTexture(sourceCanvas) {
+    if (!sourceCanvas) {
+      if (this.latteArtTex) {
+        this.latteArtTex.dispose();
+        this.latteArtTex = null;
+      }
+      if (this.latteArtDisc) this.latteArtDisc.visible = false;
+      return;
+    }
+    if (this.latteArtTex) this.latteArtTex.dispose();
+    const tex = new THREE.CanvasTexture(sourceCanvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    this.latteArtTex = tex;
+    this.latteArtMat.map = tex;
+    this.latteArtMat.needsUpdate = true;
+  }
+
+  _updateCoffeeStation(dt, state, streams) {
+    const cSteps = ['weigh', 'grind', 'tamp', 'extract', 'steam', 'latte_art'];
+    const isCafeStep = cSteps.includes(state.step);
+    this.coffeeStationGroup.visible = isCafeStep;
+
+    if (!isCafeStep) {
+      this.heroGroup.visible = true;
+      this.heroGroup.scale.setScalar(1);
+      return;
+    }
+
+    const c = state.coffee || {};
+    this.cafeWeighGroup.visible = state.step === 'weigh';
+    this.cafeGrindGroup.visible = state.step === 'grind';
+    this.cafeTampGroup.visible = state.step === 'tamp';
+    this.cafeMachineGroup.visible = state.step === 'extract' || state.step === 'steam';
+
+    if (state.step === 'weigh') {
+      this.heroGroup.visible = false;
+      const g = c.beansGrams || 0;
+      const count = Math.min(this.cafeBeans.length, Math.round((g / 20) * this.cafeBeans.length));
+      for (let i = 0; i < this.cafeBeans.length; i++) {
+        this.cafeBeans[i].visible = i < count;
+      }
+      this.cafeWeighGroup.rotation.y = Math.sin(this.time * 0.4) * 0.08;
+    } else if (state.step === 'grind') {
+      this.heroGroup.visible = false;
+      const prog = clamp((c.grindProgress || 0) / 100, 0, 1);
+      this.cafeGrindMound.visible = prog > 0.03;
+      this.cafeGrindMound.scale.set(0.6 + prog * 0.46, 0.15 + prog * 0.85, 0.6 + prog * 0.46);
+      // Subtle vibration while grinding
+      const vib = c.isGrinding ? Math.sin(this.time * 62) * 0.008 : 0;
+      this.cafeGrinderMeshSlot.position.x = vib;
+      for (const gp of this.grindParticles) {
+        gp.mesh.visible = !!c.isGrinding;
+        if (c.isGrinding) {
+          const t = (this.time * 2.8 + gp.phase) % 1;
+          gp.mesh.position.set(
+            Math.sin(gp.phase * 31) * 0.04,
+            1.02 - t * 0.44,
+            0.22 + t * 0.14
+          );
+        }
+      }
+    } else if (state.step === 'tamp') {
+      this.heroGroup.visible = false;
+      const tp = clamp(c.tampProgress || 0, 0, 1);
+      // Tamper descends smoothly into portafilter basket and compresses coffee puck
+      this.cafeTamperSlot.position.y = 1.12 - tp * 0.68;
+      this.cafeTampMound.scale.set(1, 1.0 - tp * 0.42, 1);
+      this.cafeTampMound.position.y = 0.32 - tp * 0.05;
+    } else if (state.step === 'extract') {
+      this.cafePitcherSlot.visible = false;
+      this.cafeExtractPfSlot.visible = true;
+      this.steamPuffs.forEach((p) => { p.mesh.visible = false; });
+      // Show the actual serving glass sitting right on the espresso machine's drip tray!
+      this.heroGroup.visible = true;
+      this.heroGroup.scale.setScalar(0.46);
+      this.heroGroup.position.set(0, MAT_TOP_Y + 0.31, 0.08);
+      if (c.isExtracting) {
+        const sVec = new THREE.Vector3(0, MAT_TOP_Y + 1.24, 0.08);
+        const eVec = new THREE.Vector3(0, MAT_TOP_Y + 0.56, 0.08);
+        const mVec = new THREE.Vector3(Math.sin(this.time * 22) * 0.008, MAT_TOP_Y + 0.90, 0.08);
+        streams.push({ start: sVec, mid: mVec, end: eVec, colorHex: 0x5c2d12, radius: 0.022 });
+        if (Math.random() < 0.25) {
+          this.addSplash(0, MAT_TOP_Y + 0.58, 0x7c3e18, 1);
+        }
+      }
+    } else if (state.step === 'steam') {
+      this.heroGroup.visible = false;
+      this.cafeExtractPfSlot.visible = false;
+      this.cafePitcherSlot.visible = true;
+      const depth = clamp(c.steamDepth ?? 0.5, 0, 1);
+      const prog = clamp((c.steamTemp - 10) / 55, 0, 1);
+      // Pitcher height responds directly to user's wand depth slider/drag!
+      this.cafePitcherSlot.position.set(0.76, 0.42 + depth * 0.34, 0.52);
+      this.cafePitcherSlot.rotation.z = 0.24 + (c.isSteaming ? Math.sin(this.time * 18) * 0.025 : 0);
+      this.cafePitcherMilk.position.y = 0.34 + prog * 0.16;
+      for (const sp of this.steamPuffs) {
+        sp.mesh.visible = !!c.isSteaming;
+        if (c.isSteaming) {
+          const t = (this.time * 1.9 + sp.phase) % 1;
+          sp.mesh.position.set(
+            0.72 + Math.sin(this.time * 3 + sp.phase * 14) * (0.08 + t * 0.22),
+            0.95 + t * 0.72,
+            0.52 + Math.cos(sp.phase * 11) * 0.12
+          );
+          sp.mesh.scale.setScalar(0.6 + t * 1.4);
+          sp.mesh.material.opacity = (1 - t) * 0.34;
+        }
+      }
+    } else if (state.step === 'latte_art') {
+      this.heroGroup.visible = false;
+    }
   }
 
   _updateGarnishes(state, spec, liqTopY) {

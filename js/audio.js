@@ -271,6 +271,33 @@ class SoundEngine {
     this.playSnap();
   }
 
+  /** Resonant high-Q crystal glassware clink chime for Cheers! */
+  playCrystalClink() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const partials = [
+      { freq: 1960, gain: 0.22, decay: 1.35 },
+      { freq: 2940, gain: 0.14, decay: 1.05 },
+      { freq: 4410, gain: 0.08, decay: 0.72 },
+      { freq: 5890, gain: 0.04, decay: 0.45 },
+    ];
+    partials.forEach((p, idx) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(p.freq, now);
+      osc.frequency.exponentialRampToValueAtTime(p.freq * 0.996, now + p.decay);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(p.gain, now + 0.005 + idx * 0.002);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + p.decay);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + p.decay + 0.05);
+    });
+  }
+
   /** Soft snap for shaker lid or garnish placement */
   playSnap() {
     const ctx = this.ensureContext();
@@ -338,6 +365,241 @@ class SoundEngine {
     filter.connect(gain);
     gain.connect(ctx.destination);
     src.start(now);
+  }
+
+  /* ============================================================
+     Barista Specialty Café Audio Synthesis
+     ============================================================ */
+
+  /** Crisp roasted coffee bean clatter into dosing cup */
+  playBeanDrop() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    const base = 680 + Math.random() * 280;
+    osc.frequency.setValueAtTime(base, now);
+    osc.frequency.exponentialRampToValueAtTime(base * 0.42, now + 0.032);
+    gain.gain.setValueAtTime(0.08, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.038);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.042);
+    this._noiseBurst(0.025, 2200 + Math.random() * 800, 3.0, 0.045);
+  }
+
+  /** Electric conical-burr grinder hum + crunchy bean crackle */
+  startGrind() {
+    if (this.grindNodes) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const motor = ctx.createOscillator();
+    motor.type = 'sawtooth';
+    motor.frequency.setValueAtTime(118, now);
+
+    const motorFilter = ctx.createBiquadFilter();
+    motorFilter.type = 'lowpass';
+    motorFilter.frequency.setValueAtTime(520, now);
+
+    const motorGain = ctx.createGain();
+    motorGain.gain.setValueAtTime(0.001, now);
+    motorGain.gain.linearRampToValueAtTime(0.065, now + 0.12);
+
+    // Crackle noise for beans hitting burrs
+    const bufLen = ctx.sampleRate * 2;
+    const buf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < bufLen; i++) {
+      data[i] = (Math.random() * 2 - 1) * (Math.random() > 0.72 ? 1.0 : 0.35);
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buf;
+    noise.loop = true;
+
+    const nFilter = ctx.createBiquadFilter();
+    nFilter.type = 'bandpass';
+    nFilter.frequency.setValueAtTime(1450, now);
+    nFilter.Q.setValueAtTime(1.4, now);
+
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.001, now);
+    nGain.gain.linearRampToValueAtTime(0.085, now + 0.1);
+
+    motor.connect(motorFilter);
+    motorFilter.connect(motorGain);
+    motorGain.connect(ctx.destination);
+
+    noise.connect(nFilter);
+    nFilter.connect(nGain);
+    nGain.connect(ctx.destination);
+
+    motor.start(now);
+    noise.start(now);
+    this.grindNodes = { motor, noise, motorGain, nGain };
+  }
+
+  stopGrind() {
+    if (!this.grindNodes || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const { motor, noise, motorGain, nGain } = this.grindNodes;
+    this.grindNodes = null;
+    try {
+      motorGain.gain.cancelScheduledValues(now);
+      nGain.gain.cancelScheduledValues(now);
+      motorGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.12);
+      nGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.12);
+      motor.stop(now + 0.14);
+      noise.stop(now + 0.14);
+    } catch (_) {}
+  }
+
+  /** Calibrated stainless-steel spring tamper metallic click + compact thud */
+  playTampClick() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Low solid puck thud
+    const thud = ctx.createOscillator();
+    const tGain = ctx.createGain();
+    thud.type = 'sine';
+    thud.frequency.setValueAtTime(135, now);
+    thud.frequency.exponentialRampToValueAtTime(48, now + 0.09);
+    tGain.gain.setValueAtTime(0.22, now);
+    tGain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+    thud.connect(tGain);
+    tGain.connect(ctx.destination);
+    thud.start(now);
+    thud.stop(now + 0.12);
+    // Crisp 30lb spring click
+    const click = ctx.createOscillator();
+    const cGain = ctx.createGain();
+    click.type = 'triangle';
+    click.frequency.setValueAtTime(1950, now + 0.02);
+    click.frequency.exponentialRampToValueAtTime(760, now + 0.055);
+    cGain.gain.setValueAtTime(0.16, now + 0.02);
+    cGain.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
+    click.connect(cGain);
+    cGain.connect(ctx.destination);
+    click.start(now + 0.02);
+    click.stop(now + 0.07);
+  }
+
+  /** 9-Bar Italian espresso rotary pump hum */
+  startExtract() {
+    if (this.extractNodes) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const pump = ctx.createOscillator();
+    pump.type = 'triangle';
+    pump.frequency.setValueAtTime(98, now);
+    const lpf = ctx.createBiquadFilter();
+    lpf.type = 'lowpass';
+    lpf.frequency.setValueAtTime(260, now);
+    const pGain = ctx.createGain();
+    pGain.gain.setValueAtTime(0.001, now);
+    pGain.gain.linearRampToValueAtTime(0.09, now + 0.2);
+
+    const bufLen = ctx.sampleRate * 2;
+    const buf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < bufLen; i++) data[i] = Math.random() * 2 - 1;
+    const hiss = ctx.createBufferSource();
+    hiss.buffer = buf;
+    hiss.loop = true;
+    const hFilter = ctx.createBiquadFilter();
+    hFilter.type = 'bandpass';
+    hFilter.frequency.setValueAtTime(920, now);
+    hFilter.Q.setValueAtTime(1.8, now);
+    const hGain = ctx.createGain();
+    hGain.gain.setValueAtTime(0.001, now);
+    hGain.gain.linearRampToValueAtTime(0.045, now + 0.25);
+
+    pump.connect(lpf);
+    lpf.connect(pGain);
+    pGain.connect(ctx.destination);
+    hiss.connect(hFilter);
+    hFilter.connect(hGain);
+    hGain.connect(ctx.destination);
+
+    pump.start(now);
+    hiss.start(now);
+    this.extractNodes = { pump, hiss, pGain, hGain };
+  }
+
+  stopExtract() {
+    if (!this.extractNodes || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const { pump, hiss, pGain, hGain } = this.extractNodes;
+    this.extractNodes = null;
+    try {
+      pGain.gain.cancelScheduledValues(now);
+      hGain.gain.cancelScheduledValues(now);
+      pGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+      hGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+      pump.stop(now + 0.16);
+      hiss.stop(now + 0.16);
+    } catch (_) {}
+  }
+
+  /** Pressurized milk steam wand hiss (smooth microfoam paper-tearing sound) */
+  startSteam() {
+    if (this.steamNodes) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const bufLen = ctx.sampleRate * 2;
+    const buf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < bufLen; i++) data[i] = Math.random() * 2 - 1;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.loop = true;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(2800, now);
+    filter.Q.setValueAtTime(0.9, now);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.11, now + 0.15);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    src.start(now);
+    this.steamNodes = { src, filter, gain };
+  }
+
+  updateSteam(sweetSpot01 = 0.8) {
+    if (!this.steamNodes || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    // Sweet spot = soft silky low-mid hiss; off-target = higher screech
+    const freq = 1850 + (1 - sweetSpot01) * 2400;
+    this.steamNodes.filter.frequency.setTargetAtTime(freq, now, 0.08);
+  }
+
+  stopSteam() {
+    if (!this.steamNodes || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const { src, gain } = this.steamNodes;
+    this.steamNodes = null;
+    try {
+      gain.gain.cancelScheduledValues(now);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+      src.stop(now + 0.16);
+    } catch (_) {}
+  }
+
+  stopAllBarista() {
+    this.stopGrind();
+    this.stopExtract();
+    this.stopSteam();
   }
 }
 

@@ -3,8 +3,9 @@
  */
 
 import { RECIPES, INGREDIENTS, GARNISHES, GLASSWARE, mlToOz } from './recipes.js';
+import { composeBespokeRecipe, buildCustomRecipe, BESPOKE_PRESETS } from './bespoke.js';
 import { sound } from './audio.js';
-import { BarRenderer3D, BAR_THEMES, SHOWCASE_LIGHTS, DYNAMIC_FX } from './renderer3d.js';
+import { BarRenderer3D, BAR_THEMES, SHOWCASE_LIGHTS, DYNAMIC_FX, CHEERS_FESTIVALS } from './renderer3d.js';
 import { SensorManager } from './sensors.js';
 import { generateMomentsPoster } from './poster.js';
 
@@ -25,6 +26,12 @@ const STEP_LABELS = {
   mixer: '4.倒饮',
   garnish: '5.装饰',
   complete: '6.成品',
+  weigh: '1.称豆',
+  grind: '2.磨豆',
+  tamp: '3.压粉',
+  extract: '4.萃取',
+  steam: '5.打奶泡',
+  latte_art: '6.拉花',
 };
 
 const els = {
@@ -60,6 +67,8 @@ const els = {
   btnMenuPrev: document.getElementById('btn-menu-prev'),
   btnMenuNext: document.getElementById('btn-menu-next'),
   menuModalTitle: document.getElementById('menu-modal-title'),
+  menuBrandEn: document.getElementById('menu-brand-en'),
+  venueSwitch: document.getElementById('venue-switch'),
   menuModalBody: document.getElementById('menu-modal-body'),
   btnCloseMenu: document.getElementById('btn-close-menu'),
   shareModal: document.getElementById('share-modal'),
@@ -78,6 +87,44 @@ const els = {
   btnVideoAppDy: document.getElementById('btn-video-app-dy'),
   btnVideoAppBili: document.getElementById('btn-video-app-bili'),
   btnVideoAppXhs: document.getElementById('btn-video-app-xhs'),
+  cheersInviteBanner: document.getElementById('cheers-invite-banner'),
+  cheersBannerText: document.getElementById('cheers-banner-text'),
+  cheersStageOverlay: document.getElementById('cheers-stage-overlay'),
+  cheersLeftTag: document.getElementById('cheers-left-tag'),
+  cheersRightTag: document.getElementById('cheers-right-tag'),
+  cheersQuotePill: document.getElementById('cheers-quote-pill'),
+  cheersModal: document.getElementById('cheers-modal'),
+  btnCloseCheers: document.getElementById('btn-close-cheers'),
+  cheersSummaryCard: document.getElementById('cheers-summary-card'),
+  inputCheersName: document.getElementById('input-cheers-name'),
+  inputCheersMsg: document.getElementById('input-cheers-msg'),
+  btnRandomCheersMsg: document.getElementById('btn-random-cheers-msg'),
+  btnCopyCheersLink: document.getElementById('btn-copy-cheers-link'),
+  btnPreviewCheers: document.getElementById('btn-preview-cheers'),
+  btnOpenBespoke: document.getElementById('btn-open-bespoke'),
+  bespokeModal: document.getElementById('bespoke-modal'),
+  btnCloseBespoke: document.getElementById('btn-close-bespoke'),
+  inputBespokePrompt: document.getElementById('input-bespoke-prompt'),
+  bespokePresets: document.getElementById('bespoke-presets'),
+  btnGenerateBespoke: document.getElementById('btn-generate-bespoke'),
+  bespokeResult: document.getElementById('bespoke-result'),
+  bespokeTabs: document.getElementById('bespoke-tabs'),
+  bespokePanelPrompt: document.getElementById('bespoke-panel-prompt'),
+  bespokePanelDiy: document.getElementById('bespoke-panel-diy'),
+  inputDiyName: document.getElementById('input-diy-name'),
+  diyLiveSummary: document.getElementById('diy-live-summary'),
+  diyGlassGrid: document.getElementById('diy-glass-grid'),
+  diyMethodRow: document.getElementById('diy-method-row'),
+  btnDiyFoam: document.getElementById('btn-diy-foam'),
+  diyJiggerGrid: document.getElementById('diy-jigger-grid'),
+  diyJiggerSelected: document.getElementById('diy-jigger-selected'),
+  diyMixerGrid: document.getElementById('diy-mixer-grid'),
+  diyMixerSelected: document.getElementById('diy-mixer-selected'),
+  diyGarnishGrid: document.getElementById('diy-garnish-grid'),
+  btnDiyReset: document.getElementById('btn-diy-reset'),
+  btnDiyStart: document.getElementById('btn-diy-start'),
+  latteArtStage: document.getElementById('latte-art-stage'),
+  latteArtCanvas: document.getElementById('latte-art-canvas'),
 };
 
 const renderer = new BarRenderer3D(els.canvas);
@@ -163,6 +210,18 @@ function showToast(msg) {
 }
 
 function buildStepsOrder(recipe) {
+  if (recipe.venue === 'cafe') {
+    const hasMilk = (recipe.mixerSteps || []).some((m) =>
+      ['fresh_milk', 'coconut_milk', 'oat_milk'].includes(m.ingredient)
+    );
+    if (hasMilk) {
+      return ['weigh', 'grind', 'tamp', 'extract', 'steam', 'latte_art', 'complete'];
+    }
+    if (recipe.method === 'shake') {
+      return ['weigh', 'grind', 'tamp', 'extract', 'shake', 'strain', 'garnish', 'complete'];
+    }
+    return ['weigh', 'grind', 'tamp', 'extract', 'mixer', 'garnish', 'complete'];
+  }
   const steps = ['ice', 'jigger'];
   if (recipe.method === 'shake') {
     steps.push('shake', 'strain');
@@ -178,10 +237,11 @@ function buildStepsOrder(recipe) {
 
 function startRecipe(recipe) {
   sound.stopPour();
+  if (sound.stopAllBarista) sound.stopAllBarista();
   state.recipe = recipe;
   state.stepsOrder = buildStepsOrder(recipe);
-  state.step = 'ice';
-  state.activeVessel = recipe.method === 'shake' ? 'shaker' : recipe.glass;
+  state.step = state.stepsOrder[0] || 'ice';
+  state.activeVessel = recipe.method === 'shake' && recipe.venue !== 'cafe' ? 'shaker' : recipe.glass;
   state.iceCount = 0;
   state.vesselLayers = [];
   state.shakerLayers = [];
@@ -204,22 +264,95 @@ function startRecipe(recipe) {
   state.hasFoam = false;
   state.garnishes = [];
   state.scoreData = null;
+  state.coffee = {
+    beansGrams: 0,
+    targetGrams: 18.0,
+    isDosing: false,
+    grindProgress: 0,
+    isGrinding: false,
+    tampProgress: 0,
+    isTamping: false,
+    tampClicked: false,
+    extractProgress: 0,
+    extractBar: 0,
+    isExtracting: false,
+    steamTemp: 12,
+    steamDepth: 0.5,
+    steamQualitySum: 0,
+    steamTicks: 0,
+    isSteaming: false,
+    lattePattern: 'heart',
+    latteStrokes: 0,
+    latteArtApplied: false,
+  };
 
   renderer.resetVesselParticles();
+  renderer.setLatteArtTexture(null);
+  if (els.latteArtStage) els.latteArtStage.classList.add('hidden');
   els.hudName.textContent = recipe.name;
   els.hudMeta.textContent = `${recipe.en} · ${recipe.methodLabel}`;
 
-  enterStep('ice');
+  enterStep(state.stepsOrder[0] || 'ice');
 }
 
 function enterStep(stepName) {
   sound.stopPour();
+  if (sound.stopAllBarista) sound.stopAllBarista();
   state.step = stepName;
   els.gestureHint.classList.add('hidden');
+  if (els.latteArtStage) els.latteArtStage.classList.toggle('hidden', stepName !== 'latte_art');
 
-  if (stepName === 'ice') {
+  if (stepName === 'weigh') {
     state._fxManuallyCleared = false;
     state.completePanelOpen = false;
+    if (els.cheersStageOverlay) els.cheersStageOverlay.classList.add('hidden');
+    renderer.setFriendDrink(null);
+    renderer.clearCheersFestival();
+    renderer.setShowcaseLight('warm');
+    renderer.setDynamicFx('none');
+    els.gestureHintText.textContent = '按住落豆称取 18.0g 精品咖啡豆';
+    els.gestureHint.classList.remove('hidden');
+  } else if (stepName === 'grind') {
+    els.gestureHintText.textContent = '按住开启单剂量锥刀磨豆机，均匀落粉';
+    els.gestureHint.classList.remove('hidden');
+  } else if (stepName === 'tamp') {
+    els.gestureHintText.textContent = '按住或向下拖动压粉锤至 30 lb 咔哒校准';
+    els.gestureHint.classList.remove('hidden');
+  } else if (stepName === 'extract') {
+    state.activeVessel = state.recipe.glass;
+    renderer.resetVesselParticles();
+    // Pre-populate base milk/ice for layered drinks or keep clear for pure espresso
+    state.vesselLayers = [];
+    const baseIce = state.recipe.targetIce || 4;
+    if (!['coupe', 'martini'].includes(state.recipe.glass)) {
+      for (let i = 0; i < baseIce; i++) renderer.spawnIceCube(state.activeVessel, i);
+      state.iceCount = baseIce;
+    }
+    for (const step of state.recipe.jiggerSteps || []) {
+      if (step.ingredient !== 'espresso' && step.ingredient !== 'cold_brew') {
+        state.vesselLayers.push({ ingredient: step.ingredient, amount: step.amount });
+      }
+    }
+    for (const step of state.recipe.mixerSteps || []) {
+      if (['fresh_milk', 'coconut_milk', 'oat_milk'].includes(step.ingredient)) {
+        state.vesselLayers.push({ ingredient: step.ingredient, amount: step.amount * 0.72 });
+      }
+    }
+    els.gestureHintText.textContent = '按住拉下 E61 萃取杆，9 Bar 萃取黄金浓缩';
+    els.gestureHint.classList.remove('hidden');
+  } else if (stepName === 'steam') {
+    els.gestureHintText.textContent = '调节蒸汽棒深度进入绿色甜区，打发至 62°C 绵密微米奶泡';
+    els.gestureHint.classList.remove('hidden');
+  } else if (stepName === 'latte_art') {
+    initLatteArtCanvas();
+    els.gestureHintText.textContent = '在杯面拖动倾倒奶泡拉花，或点击大师示范';
+    els.gestureHint.classList.remove('hidden');
+  } else if (stepName === 'ice') {
+    state._fxManuallyCleared = false;
+    state.completePanelOpen = false;
+    if (els.cheersStageOverlay) els.cheersStageOverlay.classList.add('hidden');
+    renderer.setFriendDrink(null);
+    renderer.clearCheersFestival();
     renderer.setShowcaseLight('warm');
     renderer.setDynamicFx('none');
     state.iceTongs = { dragDown01: 0, aimX: 0, open01: 0, hasCube: true, reloading: false };
@@ -289,7 +422,28 @@ function renderStepper() {
 
 function updateTelemetry() {
   const r = state.recipe;
-  if (state.step === 'ice') {
+  const c = state.coffee || {};
+  if (state.step === 'weigh') {
+    els.telemetryLabel.textContent = '目标豆重 18.0 g';
+    els.telemetryValue.textContent = `${(c.beansGrams || 0).toFixed(1)} g`;
+  } else if (state.step === 'grind') {
+    els.telemetryLabel.textContent = '意式极细研磨';
+    els.telemetryValue.textContent = `${Math.round(c.grindProgress || 0)}%`;
+  } else if (state.step === 'tamp') {
+    const lbs = Math.round((c.tampProgress || 0) * 30);
+    els.telemetryLabel.textContent = '压粉校准 30 lb';
+    els.telemetryValue.textContent = `${lbs} lb`;
+  } else if (state.step === 'extract') {
+    const sec = Math.round(((c.extractProgress || 0) / 100) * 28);
+    els.telemetryLabel.textContent = `${(c.extractBar || 0).toFixed(1)} Bar · 28s`;
+    els.telemetryValue.textContent = `${sec}s · ${Math.round(((c.extractProgress || 0) / 100) * 36)}ml`;
+  } else if (state.step === 'steam') {
+    els.telemetryLabel.textContent = '目标 62°C 微米奶泡';
+    els.telemetryValue.textContent = `${Math.round(c.steamTemp || 12)}°C`;
+  } else if (state.step === 'latte_art') {
+    els.telemetryLabel.textContent = '手工拉花创作';
+    els.telemetryValue.textContent = `${c.latteStrokes || 0} 笔`;
+  } else if (state.step === 'ice') {
     els.telemetryLabel.textContent = state.activeVessel === 'shaker' ? '摇壶冰块' : '杯中冰块';
     els.telemetryValue.textContent = `${state.iceCount} / ${r.targetIce} 颗`;
   } else if (state.step === 'jigger') {
@@ -679,7 +833,225 @@ function computeFinalScore() {
    ============================================================ */
 function renderDock() {
   const r = state.recipe;
+  const c = state.coffee || {};
   els.dock.classList.toggle('pill-mode', state.step === 'ice');
+
+  // === BARISTA STEP 1: WEIGH COFFEE BEANS (18.0g) ===
+  if (state.step === 'weigh') {
+    const pct = Math.min(100, ((c.beansGrams || 0) / 22) * 100);
+    const ready = (c.beansGrams || 0) >= 16.5;
+    els.dock.innerHTML = `
+      <div class="barista-metrics-row">
+        <span>精准电子秤 · 黄金粉量 18.0g</span>
+        <strong id="cafe-weigh-val">${(c.beansGrams || 0).toFixed(1)} g</strong>
+      </div>
+      <div class="precision-bar-wrap">
+        <div class="precision-target-zone" style="left:77%;width:10%"></div>
+        <div class="precision-fill ${(c.beansGrams || 0) > 19.2 ? 'over' : ''}" id="cafe-weigh-bar" style="width:${pct}%"></div>
+      </div>
+      <div class="btn-row">
+        <button id="btn-cafe-dose" class="btn-hold" style="flex:1.15" type="button">按住落豆</button>
+        <button id="btn-cafe-nudge" class="btn-secondary" style="flex:0.55" type="button">+0.3g</button>
+        <button id="btn-cafe-weigh-next" class="btn-primary" style="flex:0.8" type="button" ${ready ? '' : 'disabled'}>去磨豆</button>
+      </div>
+    `;
+    const btnDose = document.getElementById('btn-cafe-dose');
+    btnDose.addEventListener('pointerdown', (e) => { e.preventDefault(); state.coffee.isDosing = true; btnDose.classList.add('holding'); });
+    const stopDose = () => { state.coffee.isDosing = false; btnDose.classList.remove('holding'); };
+    btnDose.addEventListener('pointerup', stopDose);
+    btnDose.addEventListener('pointerleave', stopDose);
+    btnDose.addEventListener('pointercancel', stopDose);
+    document.getElementById('btn-cafe-nudge').addEventListener('click', () => {
+      state.coffee.beansGrams = Math.min(22, +(state.coffee.beansGrams + 0.3).toFixed(1));
+      sound.playBeanDrop();
+      updateTelemetry();
+      renderDock();
+    });
+    document.getElementById('btn-cafe-weigh-next').addEventListener('click', () => {
+      const diff = Math.abs(state.coffee.beansGrams - 18.0);
+      state.accuracyScores.push(Math.max(76, Math.round(100 - diff * 12)));
+      showToast(diff <= 0.4 ? '18.0g 黄金称豆 · 精准无比' : '称豆完成 · 进入单剂量研磨');
+      enterStep('grind');
+    });
+    return;
+  }
+
+  // === BARISTA STEP 2: GRIND COFFEE BEANS ===
+  if (state.step === 'grind') {
+    const pct = Math.min(100, c.grindProgress || 0);
+    els.dock.innerHTML = `
+      <div class="barista-metrics-row">
+        <span>单剂量锥刀磨豆机 · 意式极细度</span>
+        <strong id="cafe-grind-val">${Math.round(pct)}%</strong>
+      </div>
+      <div class="meter-track"><div class="meter-fill" id="cafe-grind-bar" style="width:${pct}%"></div></div>
+      <div class="btn-row">
+        <button id="btn-cafe-grind" class="btn-hold" type="button">按住研磨落粉</button>
+      </div>
+    `;
+    const btnGrind = document.getElementById('btn-cafe-grind');
+    btnGrind.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      state.coffee.isGrinding = true;
+      btnGrind.classList.add('holding');
+      sound.startGrind();
+    });
+    const stopGrind = () => {
+      state.coffee.isGrinding = false;
+      btnGrind.classList.remove('holding');
+      sound.stopGrind();
+    };
+    btnGrind.addEventListener('pointerup', stopGrind);
+    btnGrind.addEventListener('pointerleave', stopGrind);
+    btnGrind.addEventListener('pointercancel', stopGrind);
+    return;
+  }
+
+  // === BARISTA STEP 3: CALIBRATED TAMPING (30 lb) ===
+  if (state.step === 'tamp') {
+    const pct = Math.min(100, (c.tampProgress || 0) * 100);
+    els.dock.innerHTML = `
+      <div class="barista-metrics-row">
+        <span>58mm 校准压粉锤 · 目标 30 lb 水平压实</span>
+        <strong id="cafe-tamp-val">${Math.round((c.tampProgress || 0) * 30)} lb</strong>
+      </div>
+      <div class="meter-track"><div class="meter-fill" id="cafe-tamp-bar" style="width:${pct}%"></div></div>
+      <div class="btn-row">
+        <button id="btn-cafe-tamp" class="btn-hold" type="button">按住垂直压粉</button>
+      </div>
+    `;
+    const btnTamp = document.getElementById('btn-cafe-tamp');
+    btnTamp.addEventListener('pointerdown', (e) => { e.preventDefault(); state.coffee.isTamping = true; btnTamp.classList.add('holding'); });
+    const stopTamp = () => { state.coffee.isTamping = false; btnTamp.classList.remove('holding'); };
+    btnTamp.addEventListener('pointerup', stopTamp);
+    btnTamp.addEventListener('pointerleave', stopTamp);
+    btnTamp.addEventListener('pointercancel', stopTamp);
+    return;
+  }
+
+  // === BARISTA STEP 4: SEMI-AUTOMATIC ESPRESSO EXTRACTION (9 Bar) ===
+  if (state.step === 'extract') {
+    const pct = Math.min(100, c.extractProgress || 0);
+    els.dock.innerHTML = `
+      <div class="barista-metrics-row">
+        <span>E61 半自动咖啡机 · 9 Bar 黄金萃取</span>
+        <strong id="cafe-extract-val">${(c.extractBar || 0).toFixed(1)} Bar · ${Math.round((pct / 100) * 36)}ml</strong>
+      </div>
+      <div class="meter-track"><div class="meter-fill" id="cafe-extract-bar" style="width:${pct}%"></div></div>
+      <div class="btn-row">
+        <button id="btn-cafe-extract" class="btn-hold" type="button">按住拉杆萃取浓缩</button>
+      </div>
+    `;
+    const btnExt = document.getElementById('btn-cafe-extract');
+    btnExt.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      state.coffee.isExtracting = true;
+      btnExt.classList.add('holding');
+      sound.startExtract();
+    });
+    const stopExt = () => {
+      state.coffee.isExtracting = false;
+      btnExt.classList.remove('holding');
+      sound.stopExtract();
+    };
+    btnExt.addEventListener('pointerup', stopExt);
+    btnExt.addEventListener('pointerleave', stopExt);
+    btnExt.addEventListener('pointercancel', stopExt);
+    return;
+  }
+
+  // === BARISTA STEP 5: MILK STEAMING (62°C MICROFOAM) ===
+  if (state.step === 'steam') {
+    const pct = Math.min(100, Math.max(0, ((c.steamTemp - 12) / 52) * 100));
+    const inSweet = Math.abs((c.steamDepth ?? 0.5) - 0.52) <= 0.18;
+    els.dock.innerHTML = `
+      <div class="barista-metrics-row">
+        <span>${inSweet ? '微米奶泡甜区 · 绵密旋涡中' : '调整蒸汽棒深度靠近中间甜区'}</span>
+        <strong id="cafe-steam-val">${Math.round(c.steamTemp || 12)}°C / 62°C</strong>
+      </div>
+      <div class="steam-slider-row">
+        <span>浅(进气)</span>
+        <input id="input-steam-depth" type="range" min="0" max="100" value="${Math.round((c.steamDepth ?? 0.5) * 100)}" />
+        <span>深(打绵)</span>
+      </div>
+      <div class="meter-track"><div class="meter-fill" id="cafe-steam-bar" style="width:${pct}%"></div></div>
+      <div class="btn-row">
+        <button id="btn-cafe-steam" class="btn-hold" type="button">按住开启蒸汽打奶泡</button>
+      </div>
+    `;
+    const slider = document.getElementById('input-steam-depth');
+    slider.addEventListener('input', () => {
+      state.coffee.steamDepth = Number(slider.value) / 100;
+    });
+    const btnSteam = document.getElementById('btn-cafe-steam');
+    btnSteam.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      state.coffee.isSteaming = true;
+      btnSteam.classList.add('holding');
+      sound.startSteam();
+    });
+    const stopSteam = () => {
+      state.coffee.isSteaming = false;
+      btnSteam.classList.remove('holding');
+      sound.stopSteam();
+    };
+    btnSteam.addEventListener('pointerup', stopSteam);
+    btnSteam.addEventListener('pointerleave', stopSteam);
+    btnSteam.addEventListener('pointercancel', stopSteam);
+    return;
+  }
+
+  // === BARISTA STEP 6: INTERACTIVE LATTE ART POURING ===
+  if (state.step === 'latte_art') {
+    const pat = c.lattePattern || 'heart';
+    els.dock.innerHTML = `
+      <div class="studio-fx-row">
+        <span class="studio-fx-label">纹样</span>
+        <div class="studio-fx-pills" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+          <button class="studio-pill ${pat === 'heart' ? 'active' : ''}" data-lpat="heart" type="button">爱心 Heart</button>
+          <button class="studio-pill ${pat === 'tulip' ? 'active' : ''}" data-lpat="tulip" type="button">郁金香 Tulip</button>
+          <button class="studio-pill ${pat === 'rosetta' ? 'active' : ''}" data-lpat="rosetta" type="button">树叶 Rosetta</button>
+        </div>
+      </div>
+      <div class="btn-row">
+        <button id="btn-latte-demo" class="btn-secondary" style="flex:0.9" type="button">大师示范</button>
+        <button id="btn-latte-clear" class="btn-secondary" style="flex:0.55" type="button">重画</button>
+        <button id="btn-latte-finish" class="btn-primary" style="flex:1.15" type="button">完成拉花出品</button>
+      </div>
+    `;
+    els.dock.querySelectorAll('[data-lpat]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.coffee.lattePattern = btn.dataset.lpat;
+        sound.playTap();
+        renderDock();
+      });
+    });
+    document.getElementById('btn-latte-demo').addEventListener('click', () => {
+      sound.playTap();
+      drawMasterLatteArt(state.coffee.lattePattern || 'heart');
+    });
+    document.getElementById('btn-latte-clear').addEventListener('click', () => {
+      sound.playTap();
+      initLatteArtCanvas();
+    });
+    document.getElementById('btn-latte-finish').addEventListener('click', () => {
+      if (state.coffee.latteStrokes === 0) {
+        drawMasterLatteArt(state.coffee.lattePattern || 'heart');
+      }
+      state.coffee.latteArtApplied = true;
+      state.hasFoam = true;
+      // Top up milk volume in 3D glass so finished cup looks generously full with latte art on top!
+      for (const m of state.recipe.mixerSteps || []) {
+        const existing = state.vesselLayers.find((l) => l.ingredient === m.ingredient);
+        if (existing) existing.amount = m.amount;
+        else state.vesselLayers.push({ ingredient: m.ingredient, amount: m.amount });
+      }
+      if (els.latteArtCanvas) renderer.setLatteArtTexture(els.latteArtCanvas);
+      state.accuracyScores.push(96);
+      enterStep('complete');
+    });
+    return;
+  }
 
   if (state.step === 'ice') {
     const ready = state.iceCount >= Math.min(3, r.targetIce);
@@ -961,9 +1333,12 @@ function renderDock() {
       </div>
       ` : ''}
       <div class="btn-row">
-        <button id="btn-toggle-studio" class="btn-secondary" style="flex:0.78" type="button">${panelOpen ? '收起' : '品鉴·灯光'}</button>
-        <button id="btn-open-share" class="btn-primary" style="flex:1.15" type="button">生成手记海报</button>
-        <button id="btn-next-drink" class="btn-secondary" style="flex:0.58" type="button">换一杯</button>
+        <button id="btn-toggle-studio" class="btn-secondary" style="flex:0.72" type="button">${panelOpen ? '收起' : '品鉴·灯光'}</button>
+        ${state.incomingCheers
+          ? `<button id="btn-go-cheers" class="btn-primary" style="flex:1.15" type="button">与「${state.incomingCheers.from}」干杯</button>`
+          : `<button id="btn-invite-cheers" class="btn-primary" style="flex:1.05" type="button">邀友干杯</button>`}
+        <button id="btn-open-share" class="btn-secondary" style="flex:0.72" type="button">海报</button>
+        <button id="btn-next-drink" class="btn-secondary" style="flex:0.55" type="button">换杯</button>
       </div>
     `;
     document.getElementById('btn-toggle-studio').addEventListener('click', () => {
@@ -971,6 +1346,10 @@ function renderDock() {
       sound.playTap();
       renderDock();
     });
+    const goCheersBtn = document.getElementById('btn-go-cheers');
+    if (goCheersBtn) goCheersBtn.addEventListener('click', () => enterCheersStage(state.incomingCheers));
+    const inviteCheersBtn = document.getElementById('btn-invite-cheers');
+    if (inviteCheersBtn) inviteCheersBtn.addEventListener('click', openCheersInviteModal);
     els.dock.querySelectorAll('[data-slight]').forEach((btn) => {
       btn.addEventListener('click', () => {
         renderer.setShowcaseLight(btn.dataset.slight);
@@ -988,6 +1367,41 @@ function renderDock() {
     });
     document.getElementById('btn-open-share').addEventListener('click', openShareModal);
     document.getElementById('btn-next-drink').addEventListener('click', () => openMenuModal());
+    return;
+  }
+
+  if (state.step === 'cheers' && state.activeCheersPartner) {
+    const curFest = renderer.cheersFestivalId || 'ny';
+    const festPills = CHEERS_FESTIVALS.map((f) =>
+      `<button class="studio-pill ${curFest === f.id ? 'active' : ''}" data-cfest="${f.id}" type="button">${f.name}</button>`
+    ).join('');
+    els.dock.innerHTML = `
+      <div class="studio-fx-row" style="margin-bottom:2px">
+        <span class="studio-fx-label">节日</span>
+        <div class="studio-fx-pills" style="grid-template-columns:repeat(5,minmax(0,1fr))">${festPills}</div>
+      </div>
+      <div class="btn-row">
+        <button id="btn-clink-now" class="btn-primary" style="flex:1.25" type="button">碰杯干杯 · Cheers!</button>
+        <button id="btn-cheers-poster" class="btn-secondary" style="flex:0.82" type="button">干杯海报</button>
+        <button id="btn-cheers-back" class="btn-secondary" style="flex:0.62" type="button">回邀/换杯</button>
+      </div>
+    `;
+    els.dock.querySelectorAll('[data-cfest]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        renderer.setCheersFestival(btn.dataset.cfest);
+        sound.playTap();
+        renderDock();
+      });
+    });
+    document.getElementById('btn-clink-now').addEventListener('click', fireCheersClink);
+    document.getElementById('btn-cheers-poster').addEventListener('click', openShareModal);
+    document.getElementById('btn-cheers-back').addEventListener('click', () => {
+      if (els.cheersStageOverlay) els.cheersStageOverlay.classList.add('hidden');
+      renderer.setFriendDrink(null);
+      renderer.clearCheersFestival();
+      state.activeCheersPartner = null;
+      openCheersInviteModal();
+    });
   }
 }
 
@@ -1201,12 +1615,56 @@ function openMenuModal() {
   renderRecipeList();
 }
 
+let activeVenue = 'bar'; // 'bar' (微醺酒吧) | 'cafe' (手作咖啡厅)
+
+function setActiveVenue(venue) {
+  if (venue !== 'bar' && venue !== 'cafe') return;
+  if (activeVenue === venue) return;
+  activeVenue = venue;
+  activeMenuFilter = 'all';
+  menuActiveIdx = 0;
+  if (els.venueSwitch) {
+    els.venueSwitch.querySelectorAll('[data-venue]').forEach((btn) => {
+      const isAct = btn.dataset.venue === activeVenue;
+      btn.classList.toggle('active', isAct);
+      btn.setAttribute('aria-selected', isAct ? 'true' : 'false');
+    });
+  }
+  if (els.menuBrandEn) {
+    els.menuBrandEn.textContent = activeVenue === 'cafe' ? 'L’ATELIER DU CAFÉ' : 'L’ATELIER DU BAR';
+  }
+  if (els.menuModalTitle) {
+    els.menuModalTitle.textContent = activeVenue === 'cafe' ? '手作咖啡厅' : '微醺酒单';
+  }
+  if (els.menuSearchInput) {
+    els.menuSearchInput.placeholder =
+      activeVenue === 'cafe'
+        ? '搜索咖啡、奶底或风味（如 脏咖啡 / 生椰 / 汤力 / 抹茶）'
+        : '搜索酒名、基酒、杯型或原料（如 威士忌 / 无酒精 / 蓝柑）';
+  }
+  renderRecipeList();
+}
+
+if (els.venueSwitch) {
+  els.venueSwitch.querySelectorAll('[data-venue]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      sound.playTap();
+      setActiveVenue(btn.dataset.venue);
+    });
+  });
+}
+
 function getFilteredRecipes() {
   const q = menuSearchQuery.toLowerCase();
-  return RECIPES.filter((r) => {
+  const venueRecipes = RECIPES.filter((r) => (r.venue || 'bar') === activeVenue);
+  return venueRecipes.filter((r) => {
     const matchFilter =
       activeMenuFilter === 'all'
         ? true
+        : activeVenue === 'cafe'
+        ? r.cafeCategory === activeMenuFilter
+        : activeMenuFilter === 'zero'
+        ? !!r.nonAlcoholic
         : activeMenuFilter === 'color'
         ? ['blue_lagoon', 'red_blue_neon', 'rainbow_paradise', 'tequila_sunrise'].includes(r.id)
         : r.method === activeMenuFilter;
@@ -1217,9 +1675,11 @@ function getFilteredRecipes() {
     const ingText = [...r.jiggerSteps, ...r.mixerSteps]
       .map((s) => `${INGREDIENTS[s.ingredient]?.name || ''} ${INGREDIENTS[s.ingredient]?.en || ''}`)
       .join(' ');
+    const zeroKeywords = r.nonAlcoholic ? '无酒精 零度 0度 开车 驾车 驾车友好 mocktail zero-proof 软饮' : '';
+    const cafeKeywords = r.venue === 'cafe' ? '咖啡 手作咖啡 咖啡厅 拿铁 美式 提神 早c cafe coffee' : '';
     const haystack = [
       r.no, r.name, r.en, r.baseSpirit, r.methodLabel, r.origin, r.tagline,
-      glassName, (r.tastingNotes || []).join(' '), ingText,
+      glassName, (r.tastingNotes || []).join(' '), ingText, zeroKeywords, cafeKeywords,
     ].join(' ').toLowerCase();
     return haystack.includes(q);
   });
@@ -1324,13 +1784,25 @@ function updateMenuCarouselPhysics(dt) {
 }
 
 function renderRecipeList() {
-  const filters = [
-    { id: 'all', label: `全部 ${RECIPES.length}` },
-    { id: 'color', label: '炫彩分层' },
-    { id: 'shake', label: '摇和' },
-    { id: 'build', label: '直调' },
-    { id: 'stir', label: '搅拌' },
-  ];
+  const venueRecipes = RECIPES.filter((r) => (r.venue || 'bar') === activeVenue);
+  const zeroCount = venueRecipes.filter((r) => r.nonAlcoholic).length;
+  const filters =
+    activeVenue === 'cafe'
+      ? [
+          { id: 'all', label: `全部咖啡 ${venueRecipes.length}` },
+          { id: 'layered', label: '瀑布分层' },
+          { id: 'milk', label: '特调奶咖' },
+          { id: 'americano', label: '气泡/果咖' },
+          { id: 'shaken', label: '手摇冰咖' },
+        ]
+      : [
+          { id: 'all', label: `全部 ${venueRecipes.length}` },
+          { id: 'zero', label: `无酒精 · 驾车 ${zeroCount}`, isZero: true },
+          { id: 'color', label: '炫彩分层' },
+          { id: 'shake', label: '摇和' },
+          { id: 'build', label: '直调' },
+          { id: 'stir', label: '搅拌' },
+        ];
 
   menuFilteredList = getFilteredRecipes();
   if (menuActiveIdx >= menuFilteredList.length) menuActiveIdx = 0;
@@ -1341,7 +1813,7 @@ function renderRecipeList() {
 
   if (els.menuFilters) {
     els.menuFilters.innerHTML = filters
-      .map((f) => `<button class="filter-pill ${activeMenuFilter === f.id ? 'active' : ''}" data-filter="${f.id}" type="button">${f.label}</button>`)
+      .map((f) => `<button class="filter-pill ${f.isZero ? 'is-zero' : ''} ${activeMenuFilter === f.id ? 'active' : ''}" data-filter="${f.id}" type="button">${f.label}</button>`)
       .join('');
     els.menuFilters.querySelectorAll('[data-filter]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1395,7 +1867,11 @@ function renderRecipeList() {
                     <span class="recipe-name">${r.name}</span>
                     <span class="recipe-en">${r.en}</span>
                   </div>
-                  <span class="recipe-abv">ABV ${r.abvEstimate}</span>
+                  ${r.venue === 'cafe'
+                    ? `<span class="recipe-abv is-cafe">手作咖啡 · 0%</span>`
+                    : r.nonAlcoholic
+                    ? `<span class="recipe-abv is-zero">0.0% 驾车友好</span>`
+                    : `<span class="recipe-abv">ABV ${r.abvEstimate}</span>`}
                 </div>
               </div>
             </div>
@@ -1521,7 +1997,11 @@ function renderRecipeList() {
                   <span class="menu-list-name">${r.name}</span>
                   <span class="menu-list-en">${r.en}</span>
                 </div>
-                <span class="menu-list-abv">ABV ${r.abvEstimate}</span>
+                ${r.venue === 'cafe'
+                  ? `<span class="menu-list-abv is-cafe">手作咖啡 · 0%</span>`
+                  : r.nonAlcoholic
+                  ? `<span class="menu-list-abv is-zero">0.0% 驾车友好</span>`
+                  : `<span class="menu-list-abv">ABV ${r.abvEstimate}</span>`}
               </div>
               <div class="menu-list-meta">${r.methodLabel} · ${glassInfo ? glassInfo.name.split(' ')[0] : ''}</div>
               <div class="menu-list-formula">${formulaLine}</div>
@@ -1561,7 +2041,7 @@ function renderRecipeList() {
         const target = RECIPES.find((item) => item.id === btn.dataset.play);
         if (target) {
           els.menuModal.classList.add('hidden');
-          selectRecipe(target);
+          startRecipe(target);
         }
       });
     });
@@ -1724,9 +2204,13 @@ if (els.btnMenuNext) {
   });
 }
 window.addEventListener('keydown', (e) => {
+  if (els.bespokeModal && !els.bespokeModal.classList.contains('hidden')) {
+    if (e.key === 'Escape') els.bespokeModal.classList.add('hidden');
+    return;
+  }
   if (els.menuModal.classList.contains('hidden')) return;
-  if (document.activeElement === els.menuSearchInput) {
-    if (e.key === 'Escape') els.menuSearchInput.blur();
+  if (document.activeElement === els.menuSearchInput || document.activeElement === els.inputBespokePrompt) {
+    if (e.key === 'Escape') document.activeElement.blur();
     return;
   }
   if (e.key === 'ArrowLeft') setMenuIndex(menuActiveIdx - 1);
@@ -1776,19 +2260,202 @@ function refreshPoster() {
   const posterSnap = renderer.capturePosterSnapshot(896, 740);
   const bartenderName = els.inputBartender.value.trim() || '主理人';
   const customNote = els.inputNote.value.trim();
+  const activeFest = CHEERS_FESTIVALS.find((f) => f.id === renderer.cheersFestivalId);
+  const cheersInfo =
+    state.step === 'cheers' && state.activeCheersPartner
+      ? {
+          friendName: state.activeCheersPartner.from || '好友',
+          friendRecipeName: state.activeCheersPartner.recipeName || '特调',
+          toastMsg: state.activeCheersPartner.msg || '',
+          badge: activeFest ? activeFest.badge : '今夜干杯纪念',
+        }
+      : null;
   const renderNow = () => {
     latestPosterDataUrl = generateMomentsPoster({
       stageCanvas: posterSnap,
       recipe: state.recipe,
       scoreData: state.scoreData || { rank: 'S', total: 96, accuracy: 96, chill: 98 },
       bartenderName,
-      customNote,
+      customNote: customNote || (cheersInfo?.toastMsg ? `「${cheersInfo.toastMsg}」` : ''),
+      cheersInfo,
     });
     els.posterImg.src = latestPosterDataUrl;
   };
   renderNow();
-  const sampleText = collectPosterChineseText(state.recipe, bartenderName, customNote);
+  const sampleText =
+    collectPosterChineseText(state.recipe, bartenderName, customNote) +
+    (cheersInfo ? `${cheersInfo.friendName}${cheersInfo.friendRecipeName}${cheersInfo.toastMsg}干杯纪念` : '');
   ensurePosterFonts(sampleText).then(renderNow);
+}
+
+/* ============================================================
+   Social Cheers ("干杯之约") URL Codec, Invite Modal & Dual-Glass Clink
+   ============================================================ */
+const CHEERS_TOASTS = [
+  '今晚月色刚好，我调好了这杯酒，邀你云干杯！',
+  '忙完这一天，各自调一杯敬自由与微风。',
+  '隔着屏幕也要碰个杯，干了今晚的微醺！',
+  '微醺不独享，调一杯你最爱的跟我碰杯吧！',
+];
+
+function encodeCheersPayload(obj) {
+  const json = JSON.stringify(obj);
+  const bytes = new TextEncoder().encode(json);
+  let bin = '';
+  bytes.forEach((b) => { bin += String.fromCharCode(b); });
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function decodeCheersPayload(str) {
+  try {
+    const pad = str.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((str.length + 3) % 4);
+    const bin = atob(pad);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    return null;
+  }
+}
+
+function parseIncomingCheersFromUrl() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const raw = params.get('cheers');
+    if (!raw) return null;
+    const data = decodeCheersPayload(raw);
+    if (!data || !data.glass) return null;
+    return {
+      from: String(data.f || '好友').slice(0, 12),
+      msg: String(data.m || CHEERS_TOASTS[0]).slice(0, 42),
+      recipeId: data.r || 'whiskey_sour',
+      recipeName: String(data.rn || '深夜特调').slice(0, 14),
+      glass: data.glass,
+      hasFoam: !!data.fm,
+      layers: Array.isArray(data.l) ? data.l.map(([ingredient, amount]) => ({ ingredient, amount })) : [],
+    };
+  } catch {
+    return null;
+  }
+}
+
+function buildMyCheersInviteUrl() {
+  const from = (els.inputCheersName?.value || els.inputBartender?.value || '主理人').trim() || '主理人';
+  const msg = (els.inputCheersMsg?.value || CHEERS_TOASTS[0]).trim();
+  const compactLayers = (state.vesselLayers || [])
+    .filter((l) => l.amount > 0.5)
+    .slice(0, 6)
+    .map((l) => [l.ingredient, Math.round(l.amount)]);
+  const payload = {
+    f: from,
+    m: msg,
+    r: state.recipe.id,
+    rn: state.recipe.name,
+    glass: state.recipe.glass,
+    fm: state.hasFoam ? 1 : 0,
+    l: compactLayers,
+  };
+  const base = `${window.location.origin}${window.location.pathname}`;
+  return { url: `${base}?cheers=${encodeCheersPayload(payload)}`, from, msg };
+}
+
+function openCheersInviteModal() {
+  if (!els.cheersModal) return;
+  if (els.inputCheersName && els.inputBartender?.value) {
+    els.inputCheersName.value = els.inputBartender.value.trim() || '主理人';
+  }
+  if (els.inputCheersMsg && !els.inputCheersMsg.value) {
+    els.inputCheersMsg.value = CHEERS_TOASTS[Math.floor(Math.random() * CHEERS_TOASTS.length)];
+  }
+  if (els.cheersSummaryCard) {
+    const sc = state.scoreData ? `${state.scoreData.rank} · ${state.scoreData.total}分` : '';
+    els.cheersSummaryCard.textContent = `你的特调已就绪：「${state.recipe.name}」（${sc}）。发送邀请链接给好友，TA 调完自己的酒就能与你 3D 双杯碰杯！`;
+  }
+  els.cheersModal.classList.remove('hidden');
+  sound.playTap();
+}
+
+function closeCheersInviteModal() {
+  if (els.cheersModal) els.cheersModal.classList.add('hidden');
+}
+
+function fireCheersClink() {
+  renderer.triggerCheersClink(() => {
+    sound.playCrystalClink();
+    sensors.haptic([28, 35, 22]);
+    showToast('Cheers! 干杯 · 今夜微醺快乐');
+  });
+}
+
+function enterCheersStage(partner) {
+  closeCheersInviteModal();
+  state.step = 'cheers';
+  state.activeCheersPartner = partner;
+  renderer.setFriendDrink(partner);
+  renderer.setCheersFestival(renderer.cheersFestivalId || 'ny');
+  if (els.cheersLeftTag) els.cheersLeftTag.textContent = `${partner.from} · ${partner.recipeName}`;
+  if (els.cheersRightTag) els.cheersRightTag.textContent = `${els.inputBartender?.value?.trim() || '我'} · ${state.recipe.name}`;
+  if (els.cheersQuotePill) els.cheersQuotePill.textContent = `「${partner.msg}」`;
+  if (els.cheersStageOverlay) els.cheersStageOverlay.classList.remove('hidden');
+  renderDock();
+  setTimeout(fireCheersClink, 360);
+}
+
+if (els.btnCloseCheers) els.btnCloseCheers.addEventListener('click', closeCheersInviteModal);
+if (els.cheersModal) {
+  els.cheersModal.addEventListener('click', (e) => {
+    if (e.target === els.cheersModal) closeCheersInviteModal();
+  });
+}
+if (els.btnRandomCheersMsg) {
+  els.btnRandomCheersMsg.addEventListener('click', () => {
+    els.inputCheersMsg.value = CHEERS_TOASTS[Math.floor(Math.random() * CHEERS_TOASTS.length)];
+    sound.playTap();
+  });
+}
+if (els.btnCopyCheersLink) {
+  els.btnCopyCheersLink.addEventListener('click', async () => {
+    const { url, from, msg } = buildMyCheersInviteUrl();
+    const shareText = `「${from}」刚在 L’Atelier 微醺手记调了一杯【${state.recipe.name}】邀你云干杯：「${msg}」\n点击调制你的专属鸡尾酒并和我碰杯：${url}`;
+    sound.playTap();
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: `邀你云干杯 · ${state.recipe.name}`, text: shareText, url });
+        showToast('已打开系统分享 · 等待好友来碰杯！');
+        return;
+      } catch (_) {}
+    }
+    try {
+      await navigator.clipboard.writeText(shareText);
+      showToast('干杯邀请链接已复制，快发微信给好友吧！');
+    } catch {
+      window.prompt('复制以下干杯邀请链接发送给好友：', shareText);
+    }
+  });
+}
+if (els.btnPreviewCheers) {
+  els.btnPreviewCheers.addEventListener('click', () => {
+    // Pick a contrasting companion house cocktail so the user can experience the 3D dual-glass clink right away!
+    const alt = RECIPES.find((r) => r.id !== state.recipe.id && r.glass !== state.recipe.glass) || RECIPES[1];
+    const altLayers = [...alt.jiggerSteps, ...alt.mixerSteps].map((s) => ({ ingredient: s.ingredient, amount: s.amount }));
+    enterCheersStage({
+      from: '深夜酒友',
+      msg: els.inputCheersMsg?.value?.trim() || CHEERS_TOASTS[0],
+      recipeId: alt.id,
+      recipeName: alt.name,
+      glass: alt.glass,
+      hasFoam: !!alt.hasFoam,
+      layers: altLayers,
+    });
+  });
+}
+
+// Check on boot if opened via a friend's Cheers invite link (?cheers=...)
+state.incomingCheers = parseIncomingCheersFromUrl();
+if (state.incomingCheers && els.cheersInviteBanner && els.cheersBannerText) {
+  const c = state.incomingCheers;
+  els.cheersBannerText.textContent = `「${c.from}」已调好一杯【${c.recipeName}】并留言：「${c.msg}」— 选一杯酒调完即可与 TA 碰杯！`;
+  els.cheersInviteBanner.classList.remove('hidden');
 }
 
 function openShareModal() {
@@ -1797,6 +2464,563 @@ function openShareModal() {
   }
   refreshPoster();
   els.shareModal.classList.remove('hidden');
+}
+
+/* ============================================================
+   Bespoke Mood-to-Cocktail Mixology ("灵感特调")
+   ============================================================ */
+let bespokeVariantSeed = 0;
+let currentBespokeRecipe = null;
+
+function renderBespokeProposal(promptText, seed = 0) {
+  if (!els.bespokeResult) return;
+  const recipe = composeBespokeRecipe(promptText, seed, activeVenue);
+  currentBespokeRecipe = recipe;
+  const glassInfo = GLASSWARE[recipe.glass];
+  const glassShort = glassInfo ? glassInfo.name.split(' ')[0] : '水晶杯';
+  const allSteps = [...recipe.jiggerSteps, ...recipe.mixerSteps];
+  const formulaHtml = allSteps
+    .map((s) => {
+      const ing = INGREDIENTS[s.ingredient];
+      return `<span>${ing ? ing.name : s.ingredient} ${s.amount}ml (${mlToOz(s.amount)}oz)</span>`;
+    })
+    .join('');
+  const garnishNames = (recipe.recommendedGarnishes || [])
+    .map((gid) => GARNISHES[gid]?.name || '')
+    .filter(Boolean)
+    .join(' · ');
+
+  els.bespokeResult.innerHTML = `
+    <div class="bespoke-result-head">
+      <div>
+        <div class="bespoke-result-name">${recipe.name}</div>
+        <div class="bespoke-result-en">${recipe.en}</div>
+      </div>
+      <span class="bespoke-result-badge">${recipe.methodLabel.split(' ')[0]} · ${glassShort} · ABV ${recipe.abvEstimate}</span>
+    </div>
+    <div class="bespoke-result-tagline">${recipe.tagline}</div>
+    <div class="bespoke-result-formula">${formulaHtml}</div>
+    <div class="bespoke-result-tip"><strong>推荐装饰：</strong>${garnishNames || '鲜切青柠片'} · ${recipe.bartenderTip}</div>
+    <div class="btn-row">
+      <button id="btn-reroll-bespoke" class="btn-secondary" style="flex:0.65" type="button">换个方案</button>
+      <button id="btn-start-bespoke" class="btn-primary" style="flex:1.35" type="button">立即开调这杯！</button>
+    </div>
+  `;
+  els.bespokeResult.classList.remove('hidden');
+
+  const btnReroll = document.getElementById('btn-reroll-bespoke');
+  if (btnReroll) {
+    btnReroll.addEventListener('click', () => {
+      bespokeVariantSeed += 1;
+      sound.playTap();
+      renderBespokeProposal(els.inputBespokePrompt?.value || promptText, bespokeVariantSeed);
+    });
+  }
+  const btnStart = document.getElementById('btn-start-bespoke');
+  if (btnStart) {
+    btnStart.addEventListener('click', () => {
+      if (!currentBespokeRecipe) return;
+      sound.playSnap();
+      if (els.bespokeModal) els.bespokeModal.classList.add('hidden');
+      if (els.menuModal) els.menuModal.classList.add('hidden');
+      if (els.inputNote) els.inputNote.value = `「${currentBespokeRecipe.userPrompt}」`;
+      startRecipe(currentBespokeRecipe);
+      showToast(`专属特调「${currentBespokeRecipe.name}」已开台`);
+    });
+  }
+}
+
+function openBespokeModal() {
+  if (!els.bespokeModal) return;
+  els.bespokeModal.classList.remove('hidden');
+  sound.playTap();
+  if (els.inputBespokePrompt) {
+    setTimeout(() => els.inputBespokePrompt.focus(), 60);
+  }
+}
+
+function closeBespokeModal() {
+  if (els.bespokeModal) els.bespokeModal.classList.add('hidden');
+}
+
+if (els.bespokePresets) {
+  els.bespokePresets.innerHTML = BESPOKE_PRESETS
+    .map((text, idx) => `<button class="bespoke-chip" data-bpreset="${idx}" type="button">${text}</button>`)
+    .join('');
+  els.bespokePresets.querySelectorAll('[data-bpreset]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const text = BESPOKE_PRESETS[Number(btn.dataset.bpreset)] || '';
+      if (els.inputBespokePrompt) els.inputBespokePrompt.value = text;
+      bespokeVariantSeed = 0;
+      sound.playTap();
+      renderBespokeProposal(text, 0);
+    });
+  });
+}
+if (els.btnOpenBespoke) els.btnOpenBespoke.addEventListener('click', openBespokeModal);
+if (els.btnCloseBespoke) els.btnCloseBespoke.addEventListener('click', closeBespokeModal);
+if (els.bespokeModal) {
+  els.bespokeModal.addEventListener('click', (e) => {
+    if (e.target === els.bespokeModal) closeBespokeModal();
+  });
+}
+if (els.btnGenerateBespoke) {
+  els.btnGenerateBespoke.addEventListener('click', () => {
+    bespokeVariantSeed = 0;
+    sound.playTap();
+    renderBespokeProposal(els.inputBespokePrompt?.value || '', 0);
+  });
+}
+
+/* ============================================================
+   Custom DIY Cocktail Builder ("自由配方 DIY")
+   ============================================================ */
+const DIY_JIGGER_IDS = [
+  'gin', 'white_rum', 'bourbon', 'tequila', 'vodka',
+  'blue_curacao', 'cointreau', 'campari', 'sweet_vermouth', 'dry_vermouth',
+  'lime_juice', 'lemon_juice', 'simple_syrup', 'elderflower_syrup', 'blue_curacao_syrup',
+  'espresso', 'matcha_shot', 'caramel_syrup',
+];
+const DIY_MIXER_IDS = [
+  'soda_water', 'tonic_water', 'orange_juice', 'grenadine',
+  'hibiscus_tea', 'ginger_beer', 'fresh_milk', 'coconut_milk', 'oat_milk',
+];
+
+const diyState = {
+  glass: 'highball',
+  method: 'build',
+  hasFoam: false,
+  jiggerMap: new Map([['gin', 45], ['lime_juice', 20]]),
+  mixerMap: new Map([['tonic_water', 90]]),
+  garnishes: new Set(['lime_wheel', 'rosemary']),
+};
+
+function renderDiyBuilder() {
+  if (!els.diyGlassGrid) return;
+
+  // 1. Glassware chips
+  els.diyGlassGrid.innerHTML = Object.values(GLASSWARE)
+    .map((g) => `<button class="diy-chip ${diyState.glass === g.id ? 'active' : ''}" data-dglass="${g.id}" type="button">${g.name.split(' ')[0]}</button>`)
+    .join('');
+  els.diyGlassGrid.querySelectorAll('[data-dglass]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      diyState.glass = btn.dataset.dglass;
+      sound.playTap();
+      renderDiyBuilder();
+    });
+  });
+
+  // 2. Method & Foam state
+  if (els.diyMethodRow) {
+    els.diyMethodRow.querySelectorAll('[data-dmethod]').forEach((btn) => {
+      btn.classList.toggle('active', diyState.method === btn.dataset.dmethod);
+    });
+  }
+  if (els.btnDiyFoam) els.btnDiyFoam.classList.toggle('active', diyState.hasFoam);
+
+  // 3. Base Spirits / Liqueurs / Citrus chips
+  els.diyJiggerGrid.innerHTML = DIY_JIGGER_IDS.map((id) => {
+    const ing = INGREDIENTS[id];
+    if (!ing) return '';
+    const active = diyState.jiggerMap.has(id);
+    return `<button class="diy-chip ${active ? 'active' : ''}" data-dj="${id}" type="button"><i class="diy-dot" style="background:${ing.hex}"></i>${ing.name}</button>`;
+  }).join('');
+  els.diyJiggerGrid.querySelectorAll('[data-dj]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.dj;
+      if (diyState.jiggerMap.has(id)) diyState.jiggerMap.delete(id);
+      else {
+        const isSpirit = INGREDIENTS[id]?.category === 'spirit';
+        diyState.jiggerMap.set(id, isSpirit ? 45 : 20);
+      }
+      sound.playTap();
+      renderDiyBuilder();
+    });
+  });
+
+  // Selected Jigger ml steppers
+  els.diyJiggerSelected.innerHTML = Array.from(diyState.jiggerMap.entries())
+    .map(([id, ml]) => {
+      const ing = INGREDIENTS[id];
+      return `
+        <div class="diy-qty-row">
+          <span>${ing?.name || id}</span>
+          <div class="diy-qty-ctrl">
+            <button class="diy-qty-btn" data-dj-dec="${id}" type="button">−</button>
+            <span class="diy-qty-val">${ml} ml</span>
+            <button class="diy-qty-btn" data-dj-inc="${id}" type="button">+</button>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+  els.diyJiggerSelected.querySelectorAll('[data-dj-dec]').forEach((b) => {
+    b.addEventListener('click', () => {
+      const id = b.dataset.djDec;
+      const cur = diyState.jiggerMap.get(id) || 15;
+      if (cur <= 10) diyState.jiggerMap.delete(id);
+      else diyState.jiggerMap.set(id, cur - 5);
+      sound.playTap();
+      renderDiyBuilder();
+    });
+  });
+  els.diyJiggerSelected.querySelectorAll('[data-dj-inc]').forEach((b) => {
+    b.addEventListener('click', () => {
+      const id = b.dataset.djInc;
+      const cur = diyState.jiggerMap.get(id) || 15;
+      diyState.jiggerMap.set(id, Math.min(60, cur + 5));
+      sound.playTap();
+      renderDiyBuilder();
+    });
+  });
+
+  // 4. Mixers / Drinks / Milks chips
+  els.diyMixerGrid.innerHTML = DIY_MIXER_IDS.map((id) => {
+    const ing = INGREDIENTS[id];
+    if (!ing) return '';
+    const active = diyState.mixerMap.has(id);
+    return `<button class="diy-chip ${active ? 'active' : ''}" data-dm="${id}" type="button"><i class="diy-dot" style="background:${ing.hex}"></i>${ing.name}</button>`;
+  }).join('');
+  els.diyMixerGrid.querySelectorAll('[data-dm]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.dm;
+      if (diyState.mixerMap.has(id)) diyState.mixerMap.delete(id);
+      else diyState.mixerMap.set(id, id === 'grenadine' ? 15 : 80);
+      sound.playTap();
+      renderDiyBuilder();
+    });
+  });
+
+  els.diyMixerSelected.innerHTML = Array.from(diyState.mixerMap.entries())
+    .map(([id, ml]) => {
+      const ing = INGREDIENTS[id];
+      return `
+        <div class="diy-qty-row">
+          <span>${ing?.name || id}</span>
+          <div class="diy-qty-ctrl">
+            <button class="diy-qty-btn" data-dm-dec="${id}" type="button">−</button>
+            <span class="diy-qty-val">${ml} ml</span>
+            <button class="diy-qty-btn" data-dm-inc="${id}" type="button">+</button>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+  els.diyMixerSelected.querySelectorAll('[data-dm-dec]').forEach((b) => {
+    b.addEventListener('click', () => {
+      const id = b.dataset.dmDec;
+      const cur = diyState.mixerMap.get(id) || 20;
+      if (cur <= 10) diyState.mixerMap.delete(id);
+      else diyState.mixerMap.set(id, cur - 10);
+      sound.playTap();
+      renderDiyBuilder();
+    });
+  });
+  els.diyMixerSelected.querySelectorAll('[data-dm-inc]').forEach((b) => {
+    b.addEventListener('click', () => {
+      const id = b.dataset.dmInc;
+      const cur = diyState.mixerMap.get(id) || 20;
+      diyState.mixerMap.set(id, Math.min(150, cur + 10));
+      sound.playTap();
+      renderDiyBuilder();
+    });
+  });
+
+  // 5. Garnishes chips
+  els.diyGarnishGrid.innerHTML = Object.values(GARNISHES)
+    .map((g) => `<button class="diy-chip ${diyState.garnishes.has(g.id) ? 'active' : ''}" data-dg="${g.id}" type="button">${g.name}</button>`)
+    .join('');
+  els.diyGarnishGrid.querySelectorAll('[data-dg]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.dg;
+      if (diyState.garnishes.has(id)) diyState.garnishes.delete(id);
+      else diyState.garnishes.add(id);
+      sound.playTap();
+      renderDiyBuilder();
+    });
+  });
+
+  // Live Summary (Total ml + ABV% + driving-safe badge)
+  const all = [...diyState.jiggerMap.entries(), ...diyState.mixerMap.entries()];
+  const totalMl = all.reduce((s, [, ml]) => s + ml, 0);
+  const alcMl = all.reduce((s, [id, ml]) => s + ml * ((INGREDIENTS[id]?.abv || 0) / 100), 0);
+  const abv = totalMl > 0 ? Math.round((alcMl / totalMl) * 100) : 0;
+  if (els.diyLiveSummary) {
+    els.diyLiveSummary.innerHTML = `<span>已选 ${all.length} 种原料 · 共 ${totalMl} ml</span><strong>${alcMl < 0.01 ? '0.0% 驾车友好' : `预估 ABV ${abv}%`}</strong>`;
+  }
+}
+
+if (els.bespokeTabs) {
+  els.bespokeTabs.querySelectorAll('[data-btab]').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      const mode = tab.dataset.btab;
+      els.bespokeTabs.querySelectorAll('[data-btab]').forEach((t) => t.classList.toggle('active', t === tab));
+      if (els.bespokePanelPrompt) els.bespokePanelPrompt.classList.toggle('hidden', mode !== 'prompt');
+      if (els.bespokePanelDiy) els.bespokePanelDiy.classList.toggle('hidden', mode !== 'diy');
+      if (mode === 'diy') renderDiyBuilder();
+      sound.playTap();
+    });
+  });
+}
+
+if (els.diyMethodRow) {
+  els.diyMethodRow.querySelectorAll('[data-dmethod]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      diyState.method = btn.dataset.dmethod;
+      sound.playTap();
+      renderDiyBuilder();
+    });
+  });
+}
+if (els.btnDiyFoam) {
+  els.btnDiyFoam.addEventListener('click', () => {
+    diyState.hasFoam = !diyState.hasFoam;
+    sound.playTap();
+    renderDiyBuilder();
+  });
+}
+if (els.btnDiyReset) {
+  els.btnDiyReset.addEventListener('click', () => {
+    diyState.jiggerMap.clear();
+    diyState.mixerMap.clear();
+    diyState.garnishes.clear();
+    diyState.hasFoam = false;
+    if (els.inputDiyName) els.inputDiyName.value = '';
+    sound.playTap();
+    renderDiyBuilder();
+  });
+}
+if (els.btnDiyStart) {
+  els.btnDiyStart.addEventListener('click', () => {
+    if (diyState.jiggerMap.size === 0 && diyState.mixerMap.size === 0) {
+      showToast('请至少选择一种基酒或饮料哦');
+      return;
+    }
+    const recipe = buildCustomRecipe({
+      name: els.inputDiyName?.value || '',
+      glass: diyState.glass,
+      method: diyState.method,
+      hasFoam: diyState.hasFoam,
+      jiggerItems: Array.from(diyState.jiggerMap.entries()).map(([ingredient, amount]) => ({ ingredient, amount })),
+      mixerItems: Array.from(diyState.mixerMap.entries()).map(([ingredient, amount]) => ({ ingredient, amount })),
+      garnishes: Array.from(diyState.garnishes),
+    });
+    sound.playSnap();
+    if (els.bespokeModal) els.bespokeModal.classList.add('hidden');
+    if (els.menuModal) els.menuModal.classList.add('hidden');
+    if (els.inputNote) els.inputNote.value = `「自创特调：${recipe.name}」`;
+    startRecipe(recipe);
+    showToast(`自定义特调「${recipe.name}」已开台！`);
+  });
+}
+
+/* ============================================================
+   Interactive Top-Down Latte Art Pouring Engine (Heart / Tulip / Rosetta / Freehand)
+   ============================================================ */
+let lattePouring = false;
+let latteLastPt = null;
+
+function initLatteArtCanvas() {
+  const cv = els.latteArtCanvas;
+  if (!cv) return;
+  const ctx = cv.getContext('2d');
+  const w = cv.width;
+  const h = cv.height;
+  const cx = w / 2;
+  const cy = h / 2;
+  const r = w / 2;
+
+  ctx.clearRect(0, 0, w, h);
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.clip();
+
+  // Rich golden-brown tiger-striped espresso crema base (or matcha crema for matcha latte!)
+  const isMatcha = state.recipe?.id === 'matcha_espresso';
+  const grad = ctx.createRadialGradient(cx - 24, cy - 28, 12, cx, cy, r);
+  if (isMatcha) {
+    grad.addColorStop(0, '#6a9641');
+    grad.addColorStop(0.55, '#4b742c');
+    grad.addColorStop(1, '#2b4718');
+  } else {
+    grad.addColorStop(0, '#a66838');
+    grad.addColorStop(0.52, '#7b431e');
+    grad.addColorStop(0.84, '#542910');
+    grad.addColorStop(1, '#361808');
+  }
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle organic espresso crema mottling
+  for (let i = 0; i < 42; i++) {
+    const a = (i * 2.39996) % (Math.PI * 2);
+    const d = Math.sqrt(i / 42) * r * 0.88;
+    const x = cx + Math.cos(a) * d;
+    const y = cy + Math.sin(a) * d;
+    const rad = 14 + (i % 7) * 5;
+    const m = ctx.createRadialGradient(x, y, 1, x, y, rad);
+    m.addColorStop(0, i % 2 === 0 ? 'rgba(210, 152, 92, 0.14)' : 'rgba(38, 16, 4, 0.16)');
+    m.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = m;
+    ctx.beginPath();
+    ctx.arc(x, y, rad, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+  if (state.coffee) state.coffee.latteStrokes = 0;
+  updateTelemetry();
+}
+
+function pourMilkBlob(ctx, x, y, radius, alpha = 0.86) {
+  const g = ctx.createRadialGradient(x, y, radius * 0.12, x, y, radius);
+  g.addColorStop(0, `rgba(252, 248, 240, ${alpha})`);
+  g.addColorStop(0.68, `rgba(244, 236, 222, ${alpha * 0.88})`);
+  g.addColorStop(1, 'rgba(240, 228, 208, 0)');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(x, y, radius, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawMasterLatteArt(pattern = 'heart') {
+  initLatteArtCanvas();
+  const cv = els.latteArtCanvas;
+  if (!cv) return;
+  const ctx = cv.getContext('2d');
+  const w = cv.width;
+  const cx = w / 2;
+  const cy = w / 2;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, w / 2 - 4, 0, Math.PI * 2);
+  ctx.clip();
+
+  if (pattern === 'heart') {
+    // Classic layered crema-ring heart
+    ctx.fillStyle = '#f8f3ea';
+    ctx.beginPath();
+    ctx.moveTo(cx, cy + 96);
+    ctx.bezierCurveTo(cx - 120, cy + 28, cx - 122, cy - 86, cx - 48, cy - 88);
+    ctx.bezierCurveTo(cx - 12, cy - 88, cx, cy - 46, cx, cy - 40);
+    ctx.bezierCurveTo(cx, cy - 46, cx + 12, cy - 88, cx + 48, cy - 88);
+    ctx.bezierCurveTo(cx + 122, cy - 86, cx + 120, cy + 28, cx, cy + 96);
+    ctx.closePath();
+    ctx.shadowColor = 'rgba(248, 243, 234, 0.55)';
+    ctx.shadowBlur = 10;
+    ctx.fill();
+    // Inner espresso pull-through ring
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = 'rgba(128, 68, 30, 0.55)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 44);
+    ctx.lineTo(cx, cy + 88);
+    ctx.stroke();
+  } else if (pattern === 'tulip') {
+    // 4-tier stacked barista Tulip
+    const tiers = [
+      { y: cy + 54, rx: 92, ry: 44 },
+      { y: cy + 6, rx: 76, ry: 38 },
+      { y: cy - 38, rx: 58, ry: 32 },
+      { y: cy - 76, rx: 38, ry: 26 },
+    ];
+    tiers.forEach((t) => {
+      ctx.fillStyle = '#f8f3ea';
+      ctx.beginPath();
+      ctx.ellipse(cx, t.y, t.rx, t.ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(116, 62, 26, 0.42)';
+      ctx.beginPath();
+      ctx.ellipse(cx, t.y - 12, t.rx * 0.72, t.ry * 0.45, 0, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    // Crisp pull-through stem
+    ctx.strokeStyle = '#f8f3ea';
+    ctx.lineWidth = 6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 92);
+    ctx.lineTo(cx, cy + 108);
+    ctx.stroke();
+  } else {
+    // Rosetta fern leaves + top heart
+    for (let i = 0; i < 9; i++) {
+      const t = i / 8;
+      const y = cy + 86 - t * 142;
+      const spread = (1 - t * 0.72) * 98;
+      const thick = 14 - t * 4;
+      [-1, 1].forEach((side) => {
+        ctx.fillStyle = '#f8f3ea';
+        ctx.beginPath();
+        ctx.moveTo(cx, y + 6);
+        ctx.quadraticCurveTo(cx + side * spread * 0.65, y - 16, cx + side * spread, y + 12);
+        ctx.quadraticCurveTo(cx + side * spread * 0.55, y + thick, cx, y + 12);
+        ctx.closePath();
+        ctx.fill();
+      });
+    }
+    // Top mini heart crown
+    ctx.fillStyle = '#f8f3ea';
+    ctx.beginPath();
+    ctx.arc(cx - 14, cy - 82, 16, 0, Math.PI * 2);
+    ctx.arc(cx + 14, cy - 82, 16, 0, Math.PI * 2);
+    ctx.fill();
+    // Center vein pull-through
+    ctx.strokeStyle = '#f8f3ea';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 94);
+    ctx.lineTo(cx, cy + 104);
+    ctx.stroke();
+  }
+  ctx.restore();
+  if (state.coffee) state.coffee.latteStrokes = Math.max(3, (state.coffee.latteStrokes || 0) + 1);
+  updateTelemetry();
+  showToast('大师拉花已落杯 · 也可继续自由添笔');
+}
+
+if (els.latteArtCanvas) {
+  const getCanvasPt = (e) => {
+    const rect = els.latteArtCanvas.getBoundingClientRect();
+    return {
+      x: ((e.clientX - rect.left) / Math.max(1, rect.width)) * els.latteArtCanvas.width,
+      y: ((e.clientY - rect.top) / Math.max(1, rect.height)) * els.latteArtCanvas.height,
+    };
+  };
+  els.latteArtCanvas.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    lattePouring = true;
+    latteLastPt = getCanvasPt(e);
+    const ctx = els.latteArtCanvas.getContext('2d');
+    pourMilkBlob(ctx, latteLastPt.x, latteLastPt.y, 26, 0.78);
+    if (state.coffee) state.coffee.latteStrokes = (state.coffee.latteStrokes || 0) + 1;
+    updateTelemetry();
+  });
+  els.latteArtCanvas.addEventListener('pointermove', (e) => {
+    if (!lattePouring || !latteLastPt) return;
+    e.preventDefault();
+    const pt = getCanvasPt(e);
+    const ctx = els.latteArtCanvas.getContext('2d');
+    const dist = Math.hypot(pt.x - latteLastPt.x, pt.y - latteLastPt.y);
+    const steps = Math.max(1, Math.ceil(dist / 6));
+    const speedRadius = Math.max(10, Math.min(30, 28 - dist * 0.28));
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      const x = latteLastPt.x + (pt.x - latteLastPt.x) * t;
+      const y = latteLastPt.y + (pt.y - latteLastPt.y) * t;
+      pourMilkBlob(ctx, x, y, speedRadius, 0.56);
+    }
+    latteLastPt = pt;
+  });
+  const endLatte = () => {
+    lattePouring = false;
+    latteLastPt = null;
+  };
+  els.latteArtCanvas.addEventListener('pointerup', endLatte);
+  els.latteArtCanvas.addEventListener('pointerleave', endLatte);
+  els.latteArtCanvas.addEventListener('pointercancel', endLatte);
 }
 
 /* ============================================================
@@ -1865,10 +3089,12 @@ window.addEventListener('pointerup', () => {
   }
 });
 
-// Connect Mobile Accelerometer Shake via SensorManager
+// Connect Mobile Accelerometer Shake via SensorManager (also triggers Cheers clink!)
 sensors.onShakeImpulse = (dx, dy) => {
   if (state.step === 'shake') {
     applyShakeImpulse(dx * 3.5, dy * 3.5);
+  } else if (state.step === 'cheers' && !renderer.cheersAnim?.active) {
+    fireCheersClink();
   }
 };
 
@@ -2136,6 +3362,95 @@ function tick(now) {
 
     if (state.mixerCurrentMl >= state.mixerTargetMl) {
       stopMixerPour();
+    }
+  }
+
+  // Barista Coffee Station Interactive Loops
+  if (state.coffee) {
+    const c = state.coffee;
+    if (state.step === 'weigh' && c.isDosing && c.beansGrams < 22) {
+      const prevInt = Math.floor(c.beansGrams * 2);
+      c.beansGrams = Math.min(22, c.beansGrams + 5.8 * dt);
+      if (Math.floor(c.beansGrams * 2) > prevInt) sound.playBeanDrop();
+      const valEl = document.getElementById('cafe-weigh-val');
+      const barEl = document.getElementById('cafe-weigh-bar');
+      const nextBtn = document.getElementById('btn-cafe-weigh-next');
+      if (valEl) valEl.textContent = `${c.beansGrams.toFixed(1)} g`;
+      if (barEl) {
+        barEl.style.width = `${Math.min(100, (c.beansGrams / 22) * 100)}%`;
+        barEl.classList.toggle('over', c.beansGrams > 19.2);
+      }
+      if (nextBtn) nextBtn.disabled = c.beansGrams < 16.5;
+      updateTelemetry();
+    } else if (state.step === 'grind' && c.isGrinding && c.grindProgress < 100) {
+      c.grindProgress = Math.min(100, c.grindProgress + 34 * dt);
+      const valEl = document.getElementById('cafe-grind-val');
+      const barEl = document.getElementById('cafe-grind-bar');
+      if (valEl) valEl.textContent = `${Math.round(c.grindProgress)}%`;
+      if (barEl) barEl.style.width = `${c.grindProgress}%`;
+      updateTelemetry();
+      if (c.grindProgress >= 100) {
+        c.isGrinding = false;
+        sound.stopGrind();
+        showToast('研磨完成 · 蓬松细粉已落入手柄');
+        setTimeout(() => enterStep('tamp'), 480);
+      }
+    } else if (state.step === 'tamp' && c.isTamping && c.tampProgress < 1) {
+      c.tampProgress = Math.min(1, c.tampProgress + 0.65 * dt);
+      const valEl = document.getElementById('cafe-tamp-val');
+      const barEl = document.getElementById('cafe-tamp-bar');
+      if (valEl) valEl.textContent = `${Math.round(c.tampProgress * 30)} lb`;
+      if (barEl) barEl.style.width = `${c.tampProgress * 100}%`;
+      updateTelemetry();
+      if (c.tampProgress >= 1 && !c.tampClicked) {
+        c.tampClicked = true;
+        c.isTamping = false;
+        sound.playTampClick();
+        sensors.haptic([24, 30, 18]);
+        showToast('30 lb 校准压粉完成 · 粉饼平整紧实');
+        setTimeout(() => enterStep('extract'), 550);
+      }
+    } else if (state.step === 'extract' && c.isExtracting && c.extractProgress < 100) {
+      c.extractProgress = Math.min(100, c.extractProgress + 24 * dt);
+      c.extractBar = Math.min(9.0, c.extractBar + 12 * dt);
+      const targetEsp = (state.recipe.jiggerSteps || []).find((s) => s.ingredient === 'espresso')?.amount || 36;
+      let espLayer = state.vesselLayers.find((l) => l.ingredient === 'espresso');
+      if (!espLayer) {
+        espLayer = { ingredient: 'espresso', amount: 0 };
+        state.vesselLayers.push(espLayer);
+      }
+      espLayer.amount = (c.extractProgress / 100) * targetEsp;
+      const valEl = document.getElementById('cafe-extract-val');
+      const barEl = document.getElementById('cafe-extract-bar');
+      if (valEl) valEl.textContent = `${c.extractBar.toFixed(1)} Bar · ${Math.round((c.extractProgress / 100) * 36)}ml`;
+      if (barEl) barEl.style.width = `${c.extractProgress}%`;
+      updateTelemetry();
+      if (c.extractProgress >= 100) {
+        c.isExtracting = false;
+        sound.stopExtract();
+        showToast('9 Bar 萃取完成 · 黄金虎斑油脂呈现');
+        const nextStep = state.stepsOrder[state.stepsOrder.indexOf('extract') + 1] || 'complete';
+        setTimeout(() => enterStep(nextStep), 600);
+      }
+    } else if (state.step === 'steam' && c.isSteaming && c.steamTemp < 64) {
+      const sweet01 = Math.max(0, 1 - Math.abs((c.steamDepth ?? 0.5) - 0.52) / 0.35);
+      sound.updateSteam(sweet01);
+      c.steamTemp = Math.min(64, c.steamTemp + 14.5 * dt);
+      c.steamQualitySum += sweet01;
+      c.steamTicks += 1;
+      const valEl = document.getElementById('cafe-steam-val');
+      const barEl = document.getElementById('cafe-steam-bar');
+      if (valEl) valEl.textContent = `${Math.round(c.steamTemp)}°C / 62°C`;
+      if (barEl) barEl.style.width = `${Math.min(100, ((c.steamTemp - 12) / 52) * 100)}%`;
+      updateTelemetry();
+      if (c.steamTemp >= 62) {
+        c.isSteaming = false;
+        sound.stopSteam();
+        const avgQ = c.steamTicks ? c.steamQualitySum / c.steamTicks : 0.9;
+        state.accuracyScores.push(Math.round(84 + avgQ * 16));
+        showToast('62°C 丝绒微米奶泡就绪 · 进入拉花台！');
+        setTimeout(() => enterStep('latte_art'), 550);
+      }
     }
   }
 

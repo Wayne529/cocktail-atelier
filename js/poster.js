@@ -16,6 +16,7 @@ export function generateMomentsPoster({
   scoreData,
   bartenderName = '主理人',
   customNote = '',
+  cheersInfo = null,
 }) {
   const W = 1080;
   const H = 1920;
@@ -83,7 +84,7 @@ export function generateMomentsPoster({
 
   ctx.fillStyle = 'rgba(232, 223, 208, 0.54)';
   ctx.font = `400 24px ${HAND_BODY}`;
-  ctx.fillText('微醺手记 · 深夜特调档案', padX, 150);
+  ctx.fillText(cheersInfo ? `微醺手记 · ${cheersInfo.badge || '今夜干杯纪念'}` : '微醺手记 · 深夜特调档案', padX, 150);
 
   ctx.textAlign = 'right';
   ctx.fillStyle = '#e5d8c3';
@@ -189,12 +190,16 @@ export function generateMomentsPoster({
   ctx.fillText(score.title || '深夜微醺匠人', sealX + sealW / 2, sealY + 102);
   ctx.restore();
 
-  // 4. Sculpted Cocktail Title & Tasting Pills (clean breathing room)
+  // 4. Sculpted Cocktail Title & Tasting Pills (or Dual-Glass Cheers Title!)
   const titleY = 1044;
   ctx.textAlign = 'center';
   ctx.fillStyle = '#f2ece2';
-  ctx.font = `400 84px ${HAND_DISPLAY}`;
-  ctx.fillText(recipe.name, W / 2, titleY);
+  ctx.font = `400 ${cheersInfo ? 72 : 84}px ${HAND_DISPLAY}`;
+  ctx.fillText(
+    cheersInfo ? `${cheersInfo.friendRecipeName} × ${recipe.name}` : recipe.name,
+    W / 2,
+    titleY
+  );
 
   // Tasting aroma pills
   const notes = recipe.tastingNotes || [];
@@ -349,7 +354,11 @@ export function generateMomentsPoster({
   ctx.textAlign = 'left';
   ctx.fillStyle = '#e5d8c3';
   ctx.font = `400 32px ${HAND_DISPLAY}`;
-  ctx.fillText(`今晚主理 · ${bartenderName}`, padX, 1834);
+  ctx.fillText(
+    cheersInfo ? `干杯纪念 · ${cheersInfo.friendName} × ${bartenderName}` : `今晚主理 · ${bartenderName}`,
+    padX,
+    1834
+  );
 
   ctx.textAlign = 'right';
   ctx.fillStyle = '#cbb595';
