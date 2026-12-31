@@ -4,7 +4,7 @@
 
 import { RECIPES, INGREDIENTS, GARNISHES, GLASSWARE, mlToOz } from './recipes.js';
 import { sound } from './audio.js';
-import { BarRenderer3D, BAR_THEMES } from './renderer3d.js';
+import { BarRenderer3D, BAR_THEMES, SHOWCASE_LIGHTS, DYNAMIC_FX } from './renderer3d.js';
 import { SensorManager } from './sensors.js';
 import { generateMomentsPoster } from './poster.js';
 
@@ -49,6 +49,13 @@ const els = {
   menuAmbientBg: document.getElementById('menu-ambient-bg'),
   menuFilters: document.getElementById('menu-fs-filters'),
   menuStage: document.getElementById('menu-stage'),
+  menuListView: document.getElementById('menu-list-view'),
+  menuFsFooter: document.querySelector('.menu-fs-footer'),
+  btnMenuView: document.getElementById('btn-menu-view'),
+  menuViewIconList: document.getElementById('menu-view-icon-list'),
+  menuViewIconCards: document.getElementById('menu-view-icon-cards'),
+  menuSearchInput: document.getElementById('menu-search-input'),
+  btnMenuSearchClear: document.getElementById('btn-menu-search-clear'),
   menuThumbs: document.getElementById('menu-thumbs'),
   btnMenuPrev: document.getElementById('btn-menu-prev'),
   btnMenuNext: document.getElementById('btn-menu-next'),
@@ -203,6 +210,9 @@ function enterStep(stepName) {
   els.gestureHint.classList.add('hidden');
 
   if (stepName === 'ice') {
+    state._fxManuallyCleared = false;
+    renderer.setShowcaseLight('warm');
+    renderer.setDynamicFx('none');
     state.iceTongs = { dragDown01: 0, aimX: 0, open01: 0, hasCube: true, reloading: false };
     els.gestureHintText.textContent = '向下轻拉或轻点，松开不锈钢冰夹投入老冰';
     els.gestureHint.classList.remove('hidden');
@@ -866,6 +876,19 @@ function renderDock() {
 
   if (state.step === 'complete' && state.scoreData) {
     const s = state.scoreData;
+    const curLight = renderer.showcaseLightId || 'warm';
+    if (renderer.dynamicFxId === 'none' && !state._fxManuallyCleared) {
+      renderer.setDynamicFx('bokeh');
+    }
+    const activeFx = renderer.dynamicFxId;
+
+    const lightPills = SHOWCASE_LIGHTS.map((l) =>
+      `<button class="studio-pill ${curLight === l.id ? 'active' : ''}" data-slight="${l.id}" type="button">${l.name}</button>`
+    ).join('');
+    const fxPills = DYNAMIC_FX.map((f) =>
+      `<button class="studio-pill ${activeFx === f.id ? 'active' : ''}" data-sfx="${f.id}" type="button">${f.name}</button>`
+    ).join('');
+
     els.dock.innerHTML = `
       <div class="score-summary">
         <div class="score-grade-block">
@@ -893,11 +916,30 @@ function renderDock() {
           </div>
         </div>
       </div>
+      <div class="studio-fx-panel">
+        <div class="studio-fx-row"><span class="studio-fx-label">灯光</span><div class="studio-fx-pills">${lightPills}</div></div>
+        <div class="studio-fx-row"><span class="studio-fx-label">氛围</span><div class="studio-fx-pills">${fxPills}</div></div>
+      </div>
       <div class="btn-row">
         <button id="btn-open-share" class="btn-primary" type="button">生成手记海报</button>
         <button id="btn-next-drink" class="btn-secondary" style="flex:0.52" type="button">换一杯</button>
       </div>
     `;
+    els.dock.querySelectorAll('[data-slight]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        renderer.setShowcaseLight(btn.dataset.slight);
+        sound.playTap();
+        renderDock();
+      });
+    });
+    els.dock.querySelectorAll('[data-sfx]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state._fxManuallyCleared = btn.dataset.sfx === 'none';
+        renderer.setDynamicFx(btn.dataset.sfx);
+        sound.playTap();
+        renderDock();
+      });
+    });
     document.getElementById('btn-open-share').addEventListener('click', openShareModal);
     document.getElementById('btn-next-drink').addEventListener('click', () => openMenuModal());
   }
@@ -908,9 +950,66 @@ function renderDock() {
    Continuous 1:1 drag-follow + flick momentum + silky spring physics + trackpad wheel
    ============================================================ */
 let activeMenuFilter = 'all';
+let menuSearchQuery = '';
 let menuActiveIdx = 0;
 let menuFilteredList = [...RECIPES];
 let menuCardNodes = [];
+let menuViewMode = (() => {
+  try { return localStorage.getItem('atelier_menu_view') || 'gallery'; } catch (_) { return 'gallery'; }
+})();
+
+function syncMenuViewMode() {
+  const isList = menuViewMode === 'list';
+  if (els.menuStage) els.menuStage.classList.toggle('hidden', isList);
+  if (els.menuFsFooter) els.menuFsFooter.classList.toggle('hidden', isList);
+  if (els.menuListView) els.menuListView.classList.toggle('hidden', !isList);
+  if (els.menuViewIconList) els.menuViewIconList.classList.toggle('hidden', isList);
+  if (els.menuViewIconCards) els.menuViewIconCards.classList.toggle('hidden', !isList);
+  if (els.btnMenuView) {
+    els.btnMenuView.title = isList ? '切换画廊视图' : '切换列表视图';
+    els.btnMenuView.classList.toggle('active', isList);
+  }
+}
+
+if (els.btnMenuView) {
+  els.btnMenuView.addEventListener('click', () => {
+    menuViewMode = menuViewMode === 'list' ? 'gallery' : 'list';
+    try { localStorage.setItem('atelier_menu_view', menuViewMode); } catch (_) {}
+    syncMenuViewMode();
+    sound.playTap();
+  });
+}
+
+if (els.menuSearchInput) {
+  els.menuSearchInput.addEventListener('input', () => {
+    menuSearchQuery = els.menuSearchInput.value.trim();
+    if (els.btnMenuSearchClear) {
+      els.btnMenuSearchClear.classList.toggle('hidden', menuSearchQuery.length === 0);
+    }
+    menuActiveIdx = 0;
+    menuPos = 0;
+    menuTarget = 0;
+    menuVel = 0;
+    renderRecipeList();
+  });
+}
+
+if (els.btnMenuSearchClear) {
+  els.btnMenuSearchClear.addEventListener('click', () => {
+    menuSearchQuery = '';
+    if (els.menuSearchInput) {
+      els.menuSearchInput.value = '';
+      els.menuSearchInput.focus();
+    }
+    els.btnMenuSearchClear.classList.add('hidden');
+    menuActiveIdx = 0;
+    menuPos = 0;
+    menuTarget = 0;
+    menuVel = 0;
+    renderRecipeList();
+    sound.playTap();
+  });
+}
 
 // Continuous spring physics state
 let menuPos = 0;       // current floating-point card position
@@ -926,16 +1025,98 @@ let menuDidDrag = false;
 let menuWheelTimer = null;
 let lastAmbientId = '';
 
+function openVideoTutorial(platform, recipe) {
+  const kw = `${recipe.name} 鸡尾酒 调酒教程`;
+  const enc = encodeURIComponent(kw);
+  const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+
+  const webUrl =
+    platform === 'xhs'
+      ? `https://www.xiaohongshu.com/search_result?keyword=${enc}&type=51`
+      : `https://www.douyin.com/search/${enc}?type=video`;
+
+  const appUrl =
+    platform === 'xhs'
+      ? `xhsdiscover://search/result?keyword=${enc}`
+      : `snssdk1128://search?keyword=${enc}`;
+
+  sound.playTap();
+  if (!isMobile) {
+    window.open(webUrl, '_blank', 'noopener,noreferrer');
+    return;
+  }
+
+  // Try launching native Xiaohongshu / Douyin App first; fall back to mobile web if not installed
+  let appOpened = false;
+  const onVis = () => {
+    if (document.hidden) appOpened = true;
+  };
+  document.addEventListener('visibilitychange', onVis, { once: true });
+  window.location.href = appUrl;
+  setTimeout(() => {
+    document.removeEventListener('visibilitychange', onVis);
+    if (!appOpened && !document.hidden) {
+      window.open(webUrl, '_blank', 'noopener,noreferrer');
+    }
+  }, 1150);
+}
+
+function renderVideoTutorialCard(r) {
+  return `
+    <div class="video-tutorial-box">
+      <div class="video-tut-head">
+        <div class="video-tut-thumb" data-video-open="xhs" data-video-rid="${r.id}">
+          <img src="${r.image}" alt="${r.name} 视频教学" loading="lazy" />
+          <span class="video-play-badge">
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8.5 6.2v11.6c0 .7.8 1.2 1.4.8l9.2-5.8a.95.95 0 0 0 0-1.6L9.9 5.4c-.6-.4-1.4.1-1.4.8Z"/></svg>
+          </span>
+        </div>
+        <div class="video-tut-meta">
+          <div class="video-tut-title">${r.name} · 真人视频教学</div>
+          <div class="video-tut-sub">支持一键唤起小红书 / 抖音 App 观看实拍手法</div>
+        </div>
+      </div>
+      <div class="video-platform-row">
+        <button class="video-platform-btn is-xhs" data-video-open="xhs" data-video-rid="${r.id}" type="button">
+          <span class="vp-dot"></span>
+          <span>小红书打开</span>
+        </button>
+        <button class="video-platform-btn is-dy" data-video-open="douyin" data-video-rid="${r.id}" type="button">
+          <span class="vp-dot"></span>
+          <span>抖音打开</span>
+        </button>
+      </div>
+    </div>
+  `;
+}
+
 function openMenuModal() {
   els.menuModal.classList.remove('hidden');
+  syncMenuViewMode();
   renderRecipeList();
 }
 
 function getFilteredRecipes() {
+  const q = menuSearchQuery.toLowerCase();
   return RECIPES.filter((r) => {
-    if (activeMenuFilter === 'all') return true;
-    if (activeMenuFilter === 'color') return ['blue_lagoon', 'red_blue_neon', 'rainbow_paradise', 'tequila_sunrise'].includes(r.id);
-    return r.method === activeMenuFilter;
+    const matchFilter =
+      activeMenuFilter === 'all'
+        ? true
+        : activeMenuFilter === 'color'
+        ? ['blue_lagoon', 'red_blue_neon', 'rainbow_paradise', 'tequila_sunrise'].includes(r.id)
+        : r.method === activeMenuFilter;
+    if (!matchFilter) return false;
+    if (!q) return true;
+
+    const glassName = GLASSWARE[r.glass]?.name || '';
+    const ingText = [...r.jiggerSteps, ...r.mixerSteps]
+      .map((s) => `${INGREDIENTS[s.ingredient]?.name || ''} ${INGREDIENTS[s.ingredient]?.en || ''}`)
+      .join(' ');
+    const haystack = [
+      r.no, r.name, r.en, r.baseSpirit, r.methodLabel, r.origin, r.tagline,
+      glassName, (r.tastingNotes || []).join(' '), ingText,
+    ].join(' ').toLowerCase();
+    return haystack.includes(q);
   });
 }
 
@@ -1154,6 +1335,10 @@ function renderRecipeList() {
                   ${r.tutorial.map((t) => `<li>${t}</li>`).join('')}
                 </ol>
               </div>
+              <div class="tutorial-section">
+                <h3>视频教学（抖音 / 小红书）</h3>
+                ${renderVideoTutorialCard(r)}
+              </div>
               <div class="tip-box">
                 <strong>调酒师手记：</strong>${r.bartenderTip}
               </div>
@@ -1170,6 +1355,132 @@ function renderRecipeList() {
 
   menuCardNodes = Array.from(els.menuModalBody.querySelectorAll('.gallery-card'));
 
+  // Also populate sleek Editorial List View
+  if (els.menuListView) {
+    if (menuFilteredList.length === 0) {
+      els.menuListView.innerHTML = `
+        <div class="menu-empty-state">
+          <div class="menu-empty-title">未找到匹配的微醺配方</div>
+          <div class="menu-empty-sub">试试搜索「威士忌」「蓝柑」「马天尼」或「青柠」</div>
+          <button class="btn-secondary menu-empty-reset" type="button">清空搜索条件</button>
+        </div>
+      `;
+      const resetBtn = els.menuListView.querySelector('.menu-empty-reset');
+      if (resetBtn) {
+        resetBtn.addEventListener('click', () => {
+          menuSearchQuery = '';
+          activeMenuFilter = 'all';
+          if (els.menuSearchInput) els.menuSearchInput.value = '';
+          if (els.btnMenuSearchClear) els.btnMenuSearchClear.classList.add('hidden');
+          renderRecipeList();
+        });
+      }
+      if (els.menuModalBody) {
+        els.menuModalBody.innerHTML = `
+          <div class="menu-empty-state">
+            <div class="menu-empty-title">未找到匹配的微醺配方</div>
+            <div class="menu-empty-sub">试试搜索「威士忌」「蓝柑」「马天尼」或「青柠」</div>
+            <button class="btn-secondary menu-empty-reset" type="button">清空搜索条件</button>
+          </div>
+        `;
+        const gReset = els.menuModalBody.querySelector('.menu-empty-reset');
+        if (gReset) {
+          gReset.addEventListener('click', () => {
+            menuSearchQuery = '';
+            activeMenuFilter = 'all';
+            if (els.menuSearchInput) els.menuSearchInput.value = '';
+            if (els.btnMenuSearchClear) els.btnMenuSearchClear.classList.add('hidden');
+            renderRecipeList();
+          });
+        }
+      }
+    } else {
+    els.menuListView.innerHTML = `<div class="menu-list-grid">${menuFilteredList.map((r) => {
+      const glassInfo = GLASSWARE[r.glass];
+      const allIngs = [...r.jiggerSteps, ...r.mixerSteps];
+      const formulaLine = allIngs
+        .map((s) => `${INGREDIENTS[s.ingredient]?.name || ''} ${s.amount}ml`)
+        .join(' · ');
+      const garnishNames = r.recommendedGarnishes.map((id) => GARNISHES[id]?.name || '').filter(Boolean).join(' · ');
+      const isCurrent = state.recipe.id === r.id;
+      return `
+        <article class="menu-list-item ${isCurrent ? 'is-current' : ''}" data-list-rid="${r.id}">
+          <div class="menu-list-main">
+            <div class="menu-list-thumb">
+              <img src="${r.image}" alt="${r.name}" loading="lazy" />
+              <span class="menu-list-no">${r.no || ''}</span>
+            </div>
+            <div class="menu-list-info">
+              <div class="menu-list-top">
+                <div class="menu-list-titles">
+                  <span class="menu-list-name">${r.name}</span>
+                  <span class="menu-list-en">${r.en}</span>
+                </div>
+                <span class="menu-list-abv">ABV ${r.abvEstimate}</span>
+              </div>
+              <div class="menu-list-meta">${r.methodLabel} · ${glassInfo ? glassInfo.name.split(' ')[0] : ''}</div>
+              <div class="menu-list-formula">${formulaLine}</div>
+              <div class="menu-list-actions">
+                <button class="btn-secondary menu-list-btn" data-list-tut="${r.id}" type="button">配方教学</button>
+                <button class="btn-primary menu-list-btn" data-play="${r.id}" type="button">${isCurrent ? '重调此杯' : '开始调制'}</button>
+              </div>
+            </div>
+          </div>
+          <div class="menu-list-tutorial hidden" id="list-tut-${r.id}">
+            <div class="menu-list-tut-origin">${r.origin || ''} · 推荐装饰：${garnishNames}</div>
+            <ol class="tutorial-steps">
+              ${r.tutorial.map((t) => `<li>${t}</li>`).join('')}
+            </ol>
+            ${renderVideoTutorialCard(r)}
+            <div class="tip-box"><strong>调酒师手记：</strong>${r.bartenderTip}</div>
+          </div>
+        </article>
+      `;
+    }).join('')}</div>`;
+
+    els.menuListView.querySelectorAll('[data-list-tut]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const panel = document.getElementById(`list-tut-${btn.dataset.listTut}`);
+        if (!panel) return;
+        const willShow = panel.classList.contains('hidden');
+        panel.classList.toggle('hidden', !willShow);
+        btn.textContent = willShow ? '收起教学' : '配方教学';
+        sound.playTap();
+      });
+    });
+
+    els.menuListView.querySelectorAll('[data-play]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const target = RECIPES.find((item) => item.id === btn.dataset.play);
+        if (target) {
+          els.menuModal.classList.add('hidden');
+          selectRecipe(target);
+        }
+      });
+    });
+
+    els.menuListView.querySelectorAll('[data-video-open]').forEach((el) => {
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const target = RECIPES.find((item) => item.id === el.dataset.videoRid);
+        if (target) openVideoTutorial(el.dataset.videoOpen, target);
+      });
+    });
+
+    els.menuListView.querySelectorAll('.menu-list-item').forEach((item) => {
+      item.addEventListener('click', () => {
+        const target = RECIPES.find((r) => r.id === item.dataset.listRid);
+        if (target && els.menuAmbientBg && lastAmbientId !== target.id) {
+          lastAmbientId = target.id;
+          els.menuAmbientBg.style.backgroundImage = `url('${target.image}')`;
+        }
+      });
+    });
+    }
+  }
+
   if (els.menuThumbs) {
     els.menuThumbs.innerHTML = menuFilteredList
       .map((r, i) => `<button class="menu-thumb ${i === menuActiveIdx ? 'active' : ''}" data-thumb="${i}" type="button" title="${r.name}"><img src="${r.image}" alt="${r.name}" draggable="false" /></button>`)
@@ -1183,6 +1494,13 @@ function renderRecipeList() {
   }
 
   menuCardNodes.forEach((card) => {
+    card.querySelectorAll('[data-video-open]').forEach((el) => {
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const target = RECIPES.find((item) => item.id === el.dataset.videoRid);
+        if (target) openVideoTutorial(el.dataset.videoOpen, target);
+      });
+    });
     card.addEventListener('click', (e) => {
       if (menuDidDrag) return;
       const idx = Number(card.dataset.idx);
@@ -1287,6 +1605,10 @@ if (els.btnMenuNext) {
 }
 window.addEventListener('keydown', (e) => {
   if (els.menuModal.classList.contains('hidden')) return;
+  if (document.activeElement === els.menuSearchInput) {
+    if (e.key === 'Escape') els.menuSearchInput.blur();
+    return;
+  }
   if (e.key === 'ArrowLeft') setMenuIndex(menuActiveIdx - 1);
   if (e.key === 'ArrowRight') setMenuIndex(menuActiveIdx + 1);
   if (e.key === 'Escape') els.menuModal.classList.add('hidden');
@@ -1538,7 +1860,15 @@ els.btnCopyCaption.addEventListener('click', async () => {
   }
 });
 
-window.addEventListener('resize', () => renderer.resize());
+const handleViewportChange = () => {
+  renderer.resize();
+  setTimeout(() => renderer.resize(), 160);
+};
+window.addEventListener('resize', handleViewportChange);
+window.addEventListener('orientationchange', handleViewportChange);
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', () => renderer.resize());
+}
 
 /* ============================================================
    60fps Main Animation & Physics Loop

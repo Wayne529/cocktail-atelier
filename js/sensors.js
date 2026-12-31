@@ -80,8 +80,10 @@ export class SensorManager {
       this.beta = this.beta * 0.72 + e.beta * 0.28;
     }
 
-    // Tilting phone left (gamma < -15) or right (gamma > 15) controls pour speed (0..1)
-    const absTilt = Math.abs(this.gamma);
+    // Orientation-aware tilt axis: in landscape, left/right tilt maps to beta; in portrait, to gamma!
+    const isLandscape = typeof window !== 'undefined' && window.innerWidth > window.innerHeight;
+    const tiltDeg = isLandscape ? this.beta : this.gamma;
+    const absTilt = Math.abs(tiltDeg);
     if (absTilt > 16) {
       this.tiltPour01 = Math.min(1, (absTilt - 16) / 48);
     } else {

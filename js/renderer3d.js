@@ -642,9 +642,23 @@ const MAT_TOP_Y = 0.088;
 
 export const BAR_THEMES = [
   { id: 'cedar', name: '暖木威士忌吧', en: 'Speakeasy Cedar', url: './assets/bar-bg.jpg', amb: 0xfff1dc, key: 0xfff6e8, rim: 0xeef6ff },
-  { id: 'tokyo', name: '东京高空夜景吧', en: 'Tokyo Midnight', url: './assets/bar-bg-tokyo.jpg', amb: 0xd8e4ff, key: 0xf4f0ff, rim: 0x8cc8ff },
-  { id: 'paris', name: '巴黎大理石沙龙', en: 'Parisian Salon', url: './assets/bar-bg-paris.jpg', amb: 0xfff0d6, key: 0xffe8c2, rim: 0xdff5ea },
-  { id: 'coastal', name: '暮色海滨微醺吧', en: 'Twilight Coast', url: './assets/bar-bg-coastal.jpg', amb: 0xe8e2f8, key: 0xffe6cc, rim: 0x9bdcff },
+  { id: 'tokyo', name: '极简黑曜影棚', en: 'Obsidian Studio', url: './assets/bar-bg-tokyo.jpg?v=minimal2', amb: 0xf0f2f6, key: 0xffffff, rim: 0xdce8f8 },
+  { id: 'paris', name: '暖金微醺暗房', en: 'Amber Atelier', url: './assets/bar-bg-paris.jpg?v=minimal2', amb: 0xfff0d8, key: 0xffe9c8, rim: 0xf4e4cc },
+  { id: 'coastal', name: '午夜靛蓝画廊', en: 'Midnight Indigo', url: './assets/bar-bg-coastal.jpg?v=minimal2', amb: 0xdce8ff, key: 0xf0f6ff, rim: 0x9bc8ff },
+];
+
+export const SHOWCASE_LIGHTS = [
+  { id: 'warm', name: '暖烛' },
+  { id: 'neon', name: '霓虹' },
+  { id: 'golden', name: '日落' },
+  { id: 'spotlight', name: '追光' },
+];
+
+export const DYNAMIC_FX = [
+  { id: 'bokeh', name: '流光' },
+  { id: 'stardust', name: '星尘' },
+  { id: 'rain', name: '微雨' },
+  { id: 'none', name: '静谧' },
 ];
 
 export class BarRenderer3D {
@@ -699,6 +713,7 @@ export class BarRenderer3D {
     this._setupBottleAndBarSpoon();
     this._setupGarnishGroup();
     this._setupStreamAndParticles();
+    this._setupShowcaseFX();
 
     this.currentVesselType = null;
     this.resize();
@@ -975,8 +990,14 @@ export class BarRenderer3D {
     this.renderer.setSize(this.width, this.height, false);
     const aspect = this.width / this.height;
     this.camera.aspect = aspect;
-    // Editorial breathing-room framing: spacious margins around glass, tongs, jigger & bar mat
-    if (aspect >= 1.15) {
+    // Editorial breathing-room framing:
+    // - Compact mobile landscape: shift hero cleanly left so right-side floating dock never overlaps glassware!
+    // - Desktop landscape & portrait: centered balanced margins
+    if (aspect >= 1.45 && this.height <= 540) {
+      this.camera.fov = 38;
+      this.camera.position.set(0.85, 2.38, 7.35);
+      this.camera.lookAt(0.85, 1.38, 0);
+    } else if (aspect >= 1.15) {
       this.camera.fov = 38;
       this.camera.position.set(0, 2.58, 7.95);
       this.camera.lookAt(0, 1.36, 0);
@@ -1043,6 +1064,165 @@ export class BarRenderer3D {
     this.rimLight = new THREE.DirectionalLight(0xeef6ff, 1.5);
     this.rimLight.position.set(4.0, 3.2, 2.2);
     this.scene.add(this.rimLight);
+
+    // Showcase mood accent lights (activated in 'complete' showcase mode!)
+    this.fxLightL = new THREE.PointLight(0x38bdf8, 0, 10);
+    this.fxLightL.position.set(-2.6, 2.4, 1.4);
+    this.scene.add(this.fxLightL);
+
+    this.fxLightR = new THREE.PointLight(0xf43f5e, 0, 10);
+    this.fxLightR.position.set(2.6, 2.0, 1.2);
+    this.scene.add(this.fxLightR);
+
+    this.fxTopSpot = new THREE.SpotLight(0xfff5e4, 0, 14, Math.PI * 0.22, 0.72, 1.2);
+    this.fxTopSpot.position.set(0, 6.2, 0.8);
+    this.fxTopSpot.target.position.set(0, 1.1, 0);
+    this.scene.add(this.fxTopSpot);
+    this.scene.add(this.fxTopSpot.target);
+  }
+
+  _createSoftOrbTexture() {
+    const c = document.createElement('canvas');
+    c.width = 128;
+    c.height = 128;
+    const ctx = c.getContext('2d');
+    const g = ctx.createRadialGradient(64, 64, 4, 64, 64, 60);
+    g.addColorStop(0, 'rgba(255, 250, 240, 0.95)');
+    g.addColorStop(0.45, 'rgba(255, 236, 200, 0.42)');
+    g.addColorStop(0.8, 'rgba(255, 220, 170, 0.08)');
+    g.addColorStop(1, 'rgba(255, 220, 170, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 128, 128);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  _setupShowcaseFX() {
+    this.showcaseLightId = 'warm';
+    this.dynamicFxId = 'none';
+    this.orbTex = this._createSoftOrbTexture();
+
+    // 1. Floating Bokeh Orbs (behind cocktail at z = -1.8..-3.4)
+    this.bokehGroup = new THREE.Group();
+    this.bokehGroup.visible = false;
+    this.bokehOrbs = [];
+    const bokehPalette = [0xf5d49a, 0xe8b878, 0xfff0d4, 0x8ecae6, 0xd4a373];
+    for (let i = 0; i < 22; i++) {
+      const mat = new THREE.SpriteMaterial({
+        map: this.orbTex,
+        color: bokehPalette[i % bokehPalette.length],
+        transparent: true,
+        opacity: 0.22 + (i % 4) * 0.07,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const sp = new THREE.Sprite(mat);
+      const sz = 0.55 + (i % 5) * 0.28;
+      sp.scale.set(sz, sz, 1);
+      const bx = ((i * 1.37) % 1 - 0.5) * 7.6;
+      const by = 0.4 + ((i * 0.73) % 1) * 4.2;
+      const bz = -1.7 - (i % 5) * 0.35;
+      sp.position.set(bx, by, bz);
+      this.bokehGroup.add(sp);
+      this.bokehOrbs.push({ sp, bx, by, bz, baseOp: mat.opacity, phase: i * 1.1, spd: 0.28 + (i % 4) * 0.12 });
+    }
+    this.scene.add(this.bokehGroup);
+
+    // 2. Shimmering Golden Stardust Motes
+    this.stardustGroup = new THREE.Group();
+    this.stardustGroup.visible = false;
+    this.stardustMotes = [];
+    for (let i = 0; i < 56; i++) {
+      const mat = new THREE.SpriteMaterial({
+        map: this.orbTex,
+        color: i % 3 === 0 ? 0xffffff : 0xf4d8a0,
+        transparent: true,
+        opacity: 0.55,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const sp = new THREE.Sprite(mat);
+      const sz = 0.06 + (i % 4) * 0.032;
+      sp.scale.set(sz, sz, 1);
+      const x = ((i * 0.618) % 1 - 0.5) * 5.2;
+      const y = 0.1 + ((i * 0.381) % 1) * 4.0;
+      const z = -0.6 - (i % 6) * 0.35;
+      sp.position.set(x, y, z);
+      this.stardustGroup.add(sp);
+      this.stardustMotes.push({ sp, x, y, z, spd: 0.18 + (i % 5) * 0.06, phase: i * 0.9 });
+    }
+    this.scene.add(this.stardustGroup);
+
+    // 3. Soft Shimmering Rain Streaks in Background
+    this.rainGroup = new THREE.Group();
+    this.rainGroup.visible = false;
+    this.rainStreaks = [];
+    const streakGeo = new THREE.PlaneGeometry(0.014, 0.52);
+    for (let i = 0; i < 42; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xc8e4ff,
+        transparent: true,
+        opacity: 0.16 + (i % 3) * 0.07,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const mesh = new THREE.Mesh(streakGeo, mat);
+      mesh.rotation.z = -0.14;
+      const x = ((i * 0.754) % 1 - 0.5) * 7.8;
+      const y = 0.2 + ((i * 0.431) % 1) * 5.2;
+      const z = -1.9 - (i % 5) * 0.32;
+      mesh.position.set(x, y, z);
+      this.rainGroup.add(mesh);
+      this.rainStreaks.push({ mesh, x, y, z, spd: 2.2 + (i % 4) * 0.65 });
+    }
+    this.scene.add(this.rainGroup);
+  }
+
+  setShowcaseLight(lightId = 'warm') {
+    this.showcaseLightId = lightId;
+    const theme = BAR_THEMES.find((t) => t.id === this.currentThemeId) || BAR_THEMES[0];
+    this.ambLight.intensity = 0.55;
+    this.keyLight.intensity = 2.3;
+    this.rimLight.intensity = 1.5;
+    this.ambLight.color.setHex(theme.amb);
+    this.keyLight.color.setHex(theme.key);
+    this.rimLight.color.setHex(theme.rim);
+    this.fxLightL.intensity = 0;
+    this.fxLightR.intensity = 0;
+    this.fxTopSpot.intensity = 0;
+
+    if (lightId === 'neon') {
+      this.ambLight.intensity = 0.30;
+      this.keyLight.intensity = 1.35;
+      this.fxLightL.color.setHex(0x22d3ee);
+      this.fxLightL.intensity = 6.2;
+      this.fxLightR.color.setHex(0xf43f5e);
+      this.fxLightR.intensity = 5.8;
+    } else if (lightId === 'golden') {
+      this.ambLight.color.setHex(0xffd8a8);
+      this.ambLight.intensity = 0.62;
+      this.keyLight.color.setHex(0xffb566);
+      this.keyLight.intensity = 2.75;
+      this.fxLightL.color.setHex(0xff9f43);
+      this.fxLightL.intensity = 5.2;
+      this.fxLightR.color.setHex(0xffe0a3);
+      this.fxLightR.intensity = 3.2;
+    } else if (lightId === 'spotlight') {
+      this.ambLight.intensity = 0.22;
+      this.keyLight.intensity = 0.95;
+      this.rimLight.intensity = 2.4;
+      this.fxTopSpot.color.setHex(0xfff8ee);
+      this.fxTopSpot.intensity = 24.0;
+    }
+  }
+
+  setDynamicFx(fxId = 'none') {
+    this.dynamicFxId = fxId;
+    if (this.bokehGroup) this.bokehGroup.visible = fxId === 'bokeh';
+    if (this.stardustGroup) this.stardustGroup.visible = fxId === 'stardust';
+    if (this.rainGroup) this.rainGroup.visible = fxId === 'rain';
   }
 
   /**
@@ -2564,6 +2744,34 @@ export class BarRenderer3D {
             b.mesh.visible = false;
           }
         }
+      }
+    }
+
+    // Animate Dynamic Showcase Backdrop FX (Bokeh / Stardust / Rain)
+    if (this.bokehGroup?.visible) {
+      for (const o of this.bokehOrbs) {
+        o.sp.position.x = o.bx + Math.sin(this.time * o.spd + o.phase) * 0.42;
+        o.sp.position.y = o.by + Math.cos(this.time * o.spd * 0.8 + o.phase) * 0.28;
+        o.sp.material.opacity = o.baseOp * (0.65 + 0.35 * Math.sin(this.time * 1.1 + o.phase));
+      }
+    }
+    if (this.stardustGroup?.visible) {
+      for (const m of this.stardustMotes) {
+        m.y += m.spd * dt;
+        if (m.y > 4.2) m.y = 0.05;
+        m.sp.position.set(m.x + Math.sin(this.time * 0.9 + m.phase) * 0.16, m.y, m.z);
+        m.sp.material.opacity = 0.28 + 0.42 * (0.5 + 0.5 * Math.sin(this.time * 2.4 + m.phase));
+      }
+    }
+    if (this.rainGroup?.visible) {
+      for (const r of this.rainStreaks) {
+        r.y -= r.spd * dt;
+        r.x -= r.spd * 0.14 * dt;
+        if (r.y < -0.2) {
+          r.y = 5.2;
+          r.x = r.x < -4.2 ? r.x + 8.0 : r.x;
+        }
+        r.mesh.position.set(r.x, r.y, r.z);
       }
     }
 

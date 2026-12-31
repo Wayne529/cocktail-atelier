@@ -4,7 +4,7 @@
  * - Cache-first for heavy 3D GLB models, cocktail photos & vendor libs (instant Home Screen launch)
  */
 
-const CACHE_NAME = 'cocktail-atelier-v3';
+const CACHE_NAME = 'cocktail-atelier-v4';
 const CORE_ASSETS = [
   './',
   './index.html',

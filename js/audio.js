@@ -266,6 +266,11 @@ class SoundEngine {
     this.playIceClink(0.45, false);
   }
 
+  /** Subtle UI tap alias */
+  playTap() {
+    this.playSnap();
+  }
+
   /** Soft snap for shaker lid or garnish placement */
   playSnap() {
     const ctx = this.ensureContext();
