@@ -86,12 +86,12 @@ export function computeLiquidColors(layers, isHomogeneous = false) {
       sinkMl += item.amount;
       sinkRgb = rgb;
     } else {
-      // Lemon/lime juice barely tints strong colored liqueurs (like Blue Curacao),
-      // while still giving Margarita/Mojito their authentic pale cloudy citrus tone.
+      // Pale translucent lemon/lime juice NEVER shifts the hue of colored cocktails;
+      // in clear-spirit drinks (Margarita/Mojito) it only adds authentic pale translucent citrus cloudiness.
       const pigmentWeight = isColorless
         ? item.amount * 0.06
         : isPaleCitrus
-        ? item.amount * (hasStrongPigment ? 0.10 : 1.15)
+        ? item.amount * (hasStrongPigment ? 0.02 : 0.75)
         : item.amount * 1.5;
       r += rgb.r * pigmentWeight;
       g += rgb.g * pigmentWeight;
@@ -985,8 +985,22 @@ export class BarRenderer3D {
 
   resize() {
     const rect = this.canvas.parentElement.getBoundingClientRect();
+    const isStandalone =
+      (typeof window !== 'undefined' && window.navigator?.standalone === true) ||
+      (typeof window !== 'undefined' && window.matchMedia?.('(display-mode: standalone)').matches);
+    let targetH = rect.height;
+    if (isStandalone && typeof window !== 'undefined' && window.screen) {
+      const isLand = window.innerWidth > window.innerHeight;
+      const physH = isLand
+        ? Math.min(window.screen.width, window.screen.height)
+        : Math.max(window.screen.width, window.screen.height);
+      if (physH > targetH) {
+        targetH = physH;
+        this.canvas.parentElement.style.height = `${physH}px`;
+      }
+    }
     this.width = Math.max(300, rect.width);
-    this.height = Math.max(320, rect.height);
+    this.height = Math.max(320, targetH);
     this.renderer.setSize(this.width, this.height, false);
     const aspect = this.width / this.height;
     this.camera.aspect = aspect;
@@ -2490,9 +2504,12 @@ export class BarRenderer3D {
       this.shakerSteelMat.metalness = 1.0 - frost * 0.45;
       this.shakerSteelMat.color.setRGB(0.86 + frost * 0.1, 0.89 + frost * 0.08, 0.91 + frost * 0.07);
       if (state.step === 'shake') {
-        this.vesselRoot.position.x = (state.shakeOffsetX || 0) * 0.018;
-        this.vesselRoot.position.y = (state.shakeOffsetY || 0) * 0.018;
-        this.vesselRoot.rotation.z = -(state.shakeAngle || 0) * 1.05;
+        const energy = state.shakeEnergy || 0;
+        const liftY = energy > 0.04 ? 0.36 + energy * 0.22 : 0;
+        this.vesselRoot.position.x = (state.shakeOffsetX || 0) * 0.024;
+        this.vesselRoot.position.y += (liftY + (state.shakeOffsetY || 0) * 0.022 - this.vesselRoot.position.y) * Math.min(1, dt * 18);
+        this.vesselRoot.rotation.z = -(state.shakeAngle || 0) * 1.85;
+        this.vesselRoot.rotation.x = Math.sin(this.time * 22) * energy * 0.16;
       } else {
         this.vesselRoot.position.set(0, 0, 0);
         this.vesselRoot.rotation.set(0, 0, 0);

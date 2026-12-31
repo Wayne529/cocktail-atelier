@@ -79,6 +79,19 @@ input {
   z-index: 1;
 }
 
+/* iOS Standalone PWA full physical screen coverage (prevents WebKit 59px bottom gap) */
+@media all and (display-mode: standalone) {
+  html,
+  body,
+  .app-shell,
+  .stage-wrap,
+  .menu-fullscreen {
+    height: 100vh;
+    height: 100lvh;
+    min-height: calc(100% + env(safe-area-inset-top, 0px) + env(safe-area-inset-bottom, 0px));
+  }
+}
+
 #bar-canvas {
   width: 100%;
   height: 100%;
@@ -1654,6 +1667,57 @@ input {
   display: flex;
   align-items: center;
   gap: 10px;
+  cursor: pointer;
+}
+
+/* Inline Cinema Video Modal (stacks above full-screen menu!) */
+#video-modal {
+  z-index: 80;
+  align-items: center;
+}
+
+.video-modal-sheet {
+  max-width: min(680px, 95vw);
+  background: rgba(20, 17, 14, 0.94);
+  backdrop-filter: blur(36px);
+  -webkit-backdrop-filter: blur(36px);
+}
+
+.video-modal-body {
+  padding: 12px 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.video-frame-wrap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #0a0908;
+  border: 1px solid rgba(218, 198, 168, 0.22);
+}
+
+#video-iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.video-modal-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.video-modal-hint {
+  font-size: 11px;
+  color: var(--stone);
+  text-align: center;
 }
 
 .video-tut-thumb {
@@ -1717,29 +1781,43 @@ input {
 
 .video-platform-row {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 7px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
 }
 
 .video-platform-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 7px 10px;
+  gap: 5px;
+  padding: 7px 6px;
   border-radius: 9px;
   border: 1px solid rgba(218, 198, 168, 0.22);
   background: rgba(20, 17, 14, 0.62);
   color: var(--ivory);
   font-family: var(--font-serif-cn);
-  font-size: 11.5px;
-  letter-spacing: 0.06em;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
   cursor: pointer;
   transition: all 0.2s ease;
 }
 
 .video-platform-btn:active {
   transform: scale(0.97);
+}
+
+.video-platform-btn.is-bili {
+  border-color: rgba(251, 114, 153, 0.42);
+  background: rgba(251, 114, 153, 0.14);
+}
+
+.video-platform-btn.is-bili .vp-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #fb7299;
+  box-shadow: 0 0 8px rgba(251, 114, 153, 0.7);
 }
 
 .video-platform-btn.is-xhs {

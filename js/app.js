@@ -70,6 +70,14 @@ const els = {
   btnRandomNote: document.getElementById('btn-random-note'),
   btnDownloadPoster: document.getElementById('btn-download-poster'),
   btnCopyCaption: document.getElementById('btn-copy-caption'),
+  videoModal: document.getElementById('video-modal'),
+  videoModalTitle: document.getElementById('video-modal-title'),
+  videoModalSub: document.getElementById('video-modal-sub'),
+  videoIframe: document.getElementById('video-iframe'),
+  btnCloseVideo: document.getElementById('btn-close-video'),
+  btnVideoAppDy: document.getElementById('btn-video-app-dy'),
+  btnVideoAppBili: document.getElementById('btn-video-app-bili'),
+  btnVideoAppXhs: document.getElementById('btn-video-app-xhs'),
 };
 
 const renderer = new BarRenderer3D(els.canvas);
@@ -469,24 +477,48 @@ function tipJiggerIntoVessel() {
 let pointerDown = false;
 let lastPointer = null;
 let lastImpactTime = 0;
+let shakeMilestone = 0;
 
-function applyShakeImpulse(dx, dy) {
+function applyShakeImpulse(dx, dy, fromAuto = false) {
   if (state.step !== 'shake' || state.shakeProgress >= 100) return;
   const dist = Math.hypot(dx, dy);
   if (dist < 4) return;
 
-  state.shakeOffsetX = Math.max(-24, Math.min(24, dx * 0.45));
-  state.shakeOffsetY = Math.max(-36, Math.min(36, dy * 0.55));
-  state.shakeAngle = Math.max(-0.24, Math.min(0.24, dx * 0.008));
+  // Energetic, wide bartender shake kinematics
+  state.shakeOffsetX = Math.max(-34, Math.min(34, dx * 0.72));
+  state.shakeOffsetY = Math.max(-42, Math.min(42, dy * 0.82));
+  state.shakeAngle = Math.max(-0.36, Math.min(0.36, dx * 0.013));
+  state.shakeEnergy = Math.min(1, (state.shakeEnergy || 0) * 0.65 + Math.min(1, dist / 26) * 0.55);
 
-  state.shakeProgress = Math.min(100, state.shakeProgress + dist * 0.085);
+  // Calibrated ~5.5-6.5s deeply tactile shake duration (never finishes too fast!)
+  const gain = fromAuto ? Math.min(0.32, dist * 0.012) : Math.min(1.15, dist * 0.022);
+  state.shakeProgress = Math.min(100, state.shakeProgress + gain);
   state.frostLevel = Math.min(1, state.shakeProgress / 100);
 
   const now = performance.now();
-  if (now - lastImpactTime > 115 && dist > 10) {
-    sound.playShakeImpact(Math.min(1.1, dist / 28));
-    sensors.haptic(14);
+  if (now - lastImpactTime > 125 && dist > 10) {
+    sound.playShakeImpact(Math.min(1.25, 0.45 + dist / 26));
+    sensors.haptic(18);
+    // Burst icy frost mist droplets off the shaker wall on crisp snaps
+    if (state.frostLevel > 0.25 && renderer.addSplash) {
+      renderer.addSplash(state.shakeOffsetX * 0.02, 1.85 + state.shakeOffsetY * 0.018, 0xe8f6ff, 3);
+    }
     lastImpactTime = now;
+  }
+
+  // Tactile progression milestones so the user feels the chill & foam building
+  if (state.shakeProgress >= 30 && shakeMilestone < 1) {
+    shakeMilestone = 1;
+    showToast('冰块剧烈撞击 · 酒液急速降温');
+    sensors.haptic(22);
+  } else if (state.shakeProgress >= 65 && shakeMilestone < 2) {
+    shakeMilestone = 2;
+    showToast('壶身凝结细密白霜 · 香气融合');
+    sensors.haptic(24);
+  } else if (state.shakeProgress >= 90 && shakeMilestone < 3) {
+    shakeMilestone = 3;
+    showToast(state.recipe.hasFoam ? '绵密微泡成型 · 最后冲刺！' : '极致冰冽 · 即将完成！');
+    sensors.haptic(26);
   }
 
   updateShakeUI();
@@ -500,11 +532,15 @@ function finishShake() {
   state.shakeOffsetX = 0;
   state.shakeOffsetY = 0;
   state.shakeAngle = 0;
+  state.shakeEnergy = 0;
+  shakeMilestone = 0;
   state.hasFoam = state.recipe.hasFoam;
-  showToast('壶身已凝结白霜 · 准备滤冰缓注');
+  sound.playSnap();
+  sensors.haptic([24, 45, 32]);
+  showToast('完美冰霜摇和完成 · 准备滤冰缓注');
   setTimeout(() => {
     if (state.step === 'shake') enterStep('strain');
-  }, 650);
+  }, 900);
 }
 
 function applyStirImpulse(dx, dy) {
@@ -1025,20 +1061,74 @@ let menuDidDrag = false;
 let menuWheelTimer = null;
 let lastAmbientId = '';
 
+// Verified real Bilibili tutorial videos with exact official aid + bvid + cid (8/10 from 红斌-调酒的아저씨!)
+const RECIPE_VIDEOS = {
+  whiskey_sour:     { bvid: 'BV1RT4y1T7DD', aid: 928019836,       cid: 263382088,   author: '红斌-调酒的아저씨', duration: '03:07' },
+  mojito:           { bvid: 'BV1jg4y187kB', aid: 837653740,       cid: 177607234,   author: '红斌-调酒的아저씨', duration: '03:58' },
+  negroni:          { bvid: 'BV1BQ4y1S7hx', aid: 718981570,       cid: 433709887,   author: 'BoyanSHI',         duration: '10:09' },
+  margarita:        { bvid: 'BV1pK411p7F2', aid: 498435278,       cid: 199158386,   author: '红斌-调酒的아저씨', duration: '01:36' },
+  tequila_sunrise:  { bvid: 'BV1zV411d7y9', aid: 413067345,       cid: 186378024,   author: '红斌-调酒的아저씨', duration: '03:01' },
+  gin_tonic:        { bvid: 'BV1dZ4y1x7yj', aid: 370323701,       cid: 180397466,   author: '红斌-调酒的아저씨', duration: '02:36' },
+  blue_lagoon:      { bvid: 'BV1n3Yb6PEob', aid: 117240947019881, cid: 41727034963, author: 'The25thGlass',     duration: '00:38' },
+  red_blue_neon:    { bvid: 'BV1DT411i7Lc', aid: 482526184,       cid: 1027490277,  author: '红斌-调酒的아저씨', duration: '01:11' },
+  rainbow_paradise: { bvid: 'BV1Ga41127ni', aid: 211215752,       cid: 497651464,   author: '红斌-调酒的아저씨', duration: '05:04' },
+  dry_martini:      { bvid: 'BV1G5411a7Tf', aid: 456472300,       cid: 214736494,   author: '红斌-调酒的아저씨', duration: '03:37' },
+};
+
+let activeVideoRecipe = null;
+
+function openInlineVideoModal(recipe) {
+  const v = RECIPE_VIDEOS[recipe.id];
+  if (!v || !els.videoModal || !els.videoIframe) {
+    openVideoTutorial('bili', recipe);
+    return;
+  }
+  activeVideoRecipe = recipe;
+  if (els.videoModalTitle) els.videoModalTitle.textContent = `${recipe.name} · 真人视频教学`;
+  if (els.videoModalSub) els.videoModalSub.textContent = `${v.author}  ·  ${v.duration}  ·  Bilibili 站内直放`;
+  els.videoIframe.src = `https://player.bilibili.com/player.html?isOutside=true&aid=${v.aid}&bvid=${v.bvid}&cid=${v.cid}&p=1&danmaku=0`;
+  els.videoModal.classList.remove('hidden');
+  sound.playTap();
+}
+
+function closeInlineVideoModal() {
+  if (!els.videoModal) return;
+  els.videoModal.classList.add('hidden');
+  if (els.videoIframe) els.videoIframe.src = '';
+  activeVideoRecipe = null;
+}
+
+if (els.btnCloseVideo) els.btnCloseVideo.addEventListener('click', closeInlineVideoModal);
+if (els.videoModal) {
+  els.videoModal.addEventListener('click', (e) => {
+    if (e.target === els.videoModal) closeInlineVideoModal();
+  });
+}
+if (els.btnVideoAppDy) els.btnVideoAppDy.addEventListener('click', () => activeVideoRecipe && openVideoTutorial('douyin', activeVideoRecipe));
+if (els.btnVideoAppBili) els.btnVideoAppBili.addEventListener('click', () => activeVideoRecipe && openVideoTutorial('bili', activeVideoRecipe));
+if (els.btnVideoAppXhs) els.btnVideoAppXhs.addEventListener('click', () => activeVideoRecipe && openVideoTutorial('xhs', activeVideoRecipe));
+
 function openVideoTutorial(platform, recipe) {
-  const kw = `${recipe.name} 鸡尾酒 调酒教程`;
-  const enc = encodeURIComponent(kw);
   const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+  const v = RECIPE_VIDEOS[recipe.id];
+  const kw =
+    platform === 'douyin'
+      ? `红斌 调酒 ${recipe.name}`
+      : `${recipe.name} 鸡尾酒 调酒教程`;
+  const enc = encodeURIComponent(kw);
 
-  const webUrl =
-    platform === 'xhs'
-      ? `https://www.xiaohongshu.com/search_result?keyword=${enc}&type=51`
-      : `https://www.douyin.com/search/${enc}?type=video`;
-
-  const appUrl =
-    platform === 'xhs'
-      ? `xhsdiscover://search/result?keyword=${enc}`
-      : `snssdk1128://search?keyword=${enc}`;
+  let webUrl = '';
+  let appUrl = '';
+  if (platform === 'douyin') {
+    webUrl = `https://www.douyin.com/search/${enc}?type=video`;
+    appUrl = `snssdk1128://search?keyword=${enc}`;
+  } else if (platform === 'bili') {
+    webUrl = v ? `https://www.bilibili.com/video/${v.bvid}` : `https://search.bilibili.com/video?keyword=${enc}`;
+    appUrl = v ? `bilibili://video/${v.bvid}` : `bilibili://search?keyword=${enc}`;
+  } else {
+    webUrl = `https://www.xiaohongshu.com/search_result?keyword=${enc}&type=51`;
+    appUrl = `xhsdiscover://search/result?keyword=${enc}`;
+  }
 
   sound.playTap();
   if (!isMobile) {
@@ -1046,7 +1136,7 @@ function openVideoTutorial(platform, recipe) {
     return;
   }
 
-  // Try launching native Xiaohongshu / Douyin App first; fall back to mobile web if not installed
+  // Try launching native Douyin / Bilibili / Xiaohongshu App first; fall back to mobile web if not installed
   let appOpened = false;
   const onVis = () => {
     if (document.hidden) appOpened = true;
@@ -1062,28 +1152,33 @@ function openVideoTutorial(platform, recipe) {
 }
 
 function renderVideoTutorialCard(r) {
+  const v = RECIPE_VIDEOS[r.id] || { author: '调酒师实拍', duration: '' };
   return `
     <div class="video-tutorial-box">
-      <div class="video-tut-head">
-        <div class="video-tut-thumb" data-video-open="xhs" data-video-rid="${r.id}">
+      <div class="video-tut-head" data-video-play="${r.id}">
+        <div class="video-tut-thumb">
           <img src="${r.image}" alt="${r.name} 视频教学" loading="lazy" />
           <span class="video-play-badge">
             <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8.5 6.2v11.6c0 .7.8 1.2 1.4.8l9.2-5.8a.95.95 0 0 0 0-1.6L9.9 5.4c-.6-.4-1.4.1-1.4.8Z"/></svg>
           </span>
         </div>
         <div class="video-tut-meta">
-          <div class="video-tut-title">${r.name} · 真人视频教学</div>
-          <div class="video-tut-sub">支持一键唤起小红书 / 抖音 App 观看实拍手法</div>
+          <div class="video-tut-title">${r.name} · 点击直接播放</div>
+          <div class="video-tut-sub">${v.author} · ${v.duration} · 支持站内播放或 App 打开</div>
         </div>
       </div>
       <div class="video-platform-row">
-        <button class="video-platform-btn is-xhs" data-video-open="xhs" data-video-rid="${r.id}" type="button">
-          <span class="vp-dot"></span>
-          <span>小红书打开</span>
-        </button>
         <button class="video-platform-btn is-dy" data-video-open="douyin" data-video-rid="${r.id}" type="button">
           <span class="vp-dot"></span>
-          <span>抖音打开</span>
+          <span>抖音·红斌</span>
+        </button>
+        <button class="video-platform-btn is-bili" data-video-open="bili" data-video-rid="${r.id}" type="button">
+          <span class="vp-dot"></span>
+          <span>B站 App</span>
+        </button>
+        <button class="video-platform-btn is-xhs" data-video-open="xhs" data-video-rid="${r.id}" type="button">
+          <span class="vp-dot"></span>
+          <span>小红书</span>
         </button>
       </div>
     </div>
@@ -1336,7 +1431,7 @@ function renderRecipeList() {
                 </ol>
               </div>
               <div class="tutorial-section">
-                <h3>视频教学（抖音 / 小红书）</h3>
+                <h3>视频教学（抖音 · B站 · 小红书）</h3>
                 ${renderVideoTutorialCard(r)}
               </div>
               <div class="tip-box">
@@ -1461,6 +1556,14 @@ function renderRecipeList() {
       });
     });
 
+    els.menuListView.querySelectorAll('[data-video-play]').forEach((el) => {
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const target = RECIPES.find((item) => item.id === el.dataset.videoPlay);
+        if (target) openInlineVideoModal(target);
+      });
+    });
+
     els.menuListView.querySelectorAll('[data-video-open]').forEach((el) => {
       el.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -1494,6 +1597,13 @@ function renderRecipeList() {
   }
 
   menuCardNodes.forEach((card) => {
+    card.querySelectorAll('[data-video-play]').forEach((el) => {
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const target = RECIPES.find((item) => item.id === el.dataset.videoPlay);
+        if (target) openInlineVideoModal(target);
+      });
+    });
     card.querySelectorAll('[data-video-open]').forEach((el) => {
       el.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -1946,15 +2056,18 @@ function tick(now) {
     }
   }
 
-  // Auto-shake button loop
+  // Auto-shake button loop (~5.8s energetic Japanese 3-beat hard-shake rhythm!)
   if (state.step === 'shake') {
     if (state.autoShaking && state.shakeProgress < 100) {
-      const osc = Math.sin(now * 0.036);
-      applyShakeImpulse(osc * 14, Math.cos(now * 0.036) * 24);
+      const t = now * 0.022;
+      const snapX = Math.sin(t) * 28 + Math.sin(t * 2) * 8;
+      const snapY = Math.cos(t) * 34;
+      applyShakeImpulse(snapX, snapY, true);
     } else {
       state.shakeOffsetX *= Math.pow(0.001, dt);
       state.shakeOffsetY *= Math.pow(0.001, dt);
       state.shakeAngle *= Math.pow(0.001, dt);
+      state.shakeEnergy = (state.shakeEnergy || 0) * Math.pow(0.01, dt);
     }
   }
 

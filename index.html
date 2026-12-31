@@ -185,6 +185,32 @@
     </div>
   </div>
 
+  <!-- Inline Cinema Video Tutorial Player Modal (Bilibili Embed + Native App Launchers) -->
+  <div class="modal-backdrop hidden" id="video-modal" role="dialog" aria-modal="true" aria-label="真人调酒视频教学">
+    <div class="modal-sheet video-modal-sheet">
+      <div class="modal-header">
+        <div>
+          <h2 class="modal-title" id="video-modal-title">调酒视频教学</h2>
+          <p class="modal-sub" id="video-modal-sub">UP主 · 时长</p>
+        </div>
+        <button class="close-btn" id="btn-close-video" type="button" aria-label="关闭视频">✕</button>
+      </div>
+      <div class="video-modal-body">
+        <div class="video-frame-wrap">
+          <iframe id="video-iframe" title="调酒教学视频" allow="autoplay; fullscreen; picture-in-picture" scrolling="no" frameborder="0" referrerpolicy="no-referrer"></iframe>
+        </div>
+        <div class="video-modal-footer">
+          <span class="video-modal-hint">支持站内直接播放，也可一键唤起 App 观看原片：</span>
+          <div class="video-platform-row">
+            <button class="video-platform-btn is-dy" id="btn-video-app-dy" type="button"><span class="vp-dot"></span><span>抖音·红斌</span></button>
+            <button class="video-platform-btn is-bili" id="btn-video-app-bili" type="button"><span class="vp-dot"></span><span>B站 App</span></button>
+            <button class="video-platform-btn is-xhs" id="btn-video-app-xhs" type="button"><span class="vp-dot"></span><span>小红书</span></button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script type="module" src="./js/app.js"></script>
 </body>
 </html>
