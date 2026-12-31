@@ -219,6 +219,7 @@ function enterStep(stepName) {
 
   if (stepName === 'ice') {
     state._fxManuallyCleared = false;
+    state.completePanelOpen = false;
     renderer.setShowcaseLight('warm');
     renderer.setDynamicFx('none');
     state.iceTongs = { dragDown01: 0, aimX: 0, open01: 0, hasCube: true, reloading: false };
@@ -917,6 +918,7 @@ function renderDock() {
       renderer.setDynamicFx('bokeh');
     }
     const activeFx = renderer.dynamicFxId;
+    const panelOpen = !!state.completePanelOpen;
 
     const lightPills = SHOWCASE_LIGHTS.map((l) =>
       `<button class="studio-pill ${curLight === l.id ? 'active' : ''}" data-slight="${l.id}" type="button">${l.name}</button>`
@@ -926,6 +928,7 @@ function renderDock() {
     ).join('');
 
     els.dock.innerHTML = `
+      ${panelOpen ? `
       <div class="score-summary">
         <div class="score-grade-block">
           <div class="score-rank-editorial">${s.rank}</div>
@@ -956,11 +959,18 @@ function renderDock() {
         <div class="studio-fx-row"><span class="studio-fx-label">灯光</span><div class="studio-fx-pills">${lightPills}</div></div>
         <div class="studio-fx-row"><span class="studio-fx-label">氛围</span><div class="studio-fx-pills">${fxPills}</div></div>
       </div>
+      ` : ''}
       <div class="btn-row">
-        <button id="btn-open-share" class="btn-primary" type="button">生成手记海报</button>
-        <button id="btn-next-drink" class="btn-secondary" style="flex:0.52" type="button">换一杯</button>
+        <button id="btn-toggle-studio" class="btn-secondary" style="flex:0.78" type="button">${panelOpen ? '收起' : '品鉴·灯光'}</button>
+        <button id="btn-open-share" class="btn-primary" style="flex:1.15" type="button">生成手记海报</button>
+        <button id="btn-next-drink" class="btn-secondary" style="flex:0.58" type="button">换一杯</button>
       </div>
     `;
+    document.getElementById('btn-toggle-studio').addEventListener('click', () => {
+      state.completePanelOpen = !state.completePanelOpen;
+      sound.playTap();
+      renderDock();
+    });
     els.dock.querySelectorAll('[data-slight]').forEach((btn) => {
       btn.addEventListener('click', () => {
         renderer.setShowcaseLight(btn.dataset.slight);
