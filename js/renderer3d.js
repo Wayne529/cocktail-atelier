@@ -724,6 +724,7 @@ export class BarRenderer3D {
     this._setupShowcaseFX();
     this._setupFriendCheersGroup();
     this._setupCoffeeStation();
+    this._setupBakeryStation();
 
     this.currentVesselType = null;
     this.resize();
@@ -1049,6 +1050,51 @@ export class BarRenderer3D {
       if (this.cafePitcherSlot) {
         clearExcept(this.cafePitcherSlot);
         this.cafePitcherSlot.add(m);
+      }
+    });
+
+    // 7. Artisan Bakery Station Pack (Oven, Ceramic Mixing Bowl, Rolling Pin, Scoring Lame)
+    loader.load(`${base}bakery_oven.glb`, (gltf) => {
+      const m = gltf.scene;
+      tuneSteel(m);
+      m.traverse((obj) => {
+        if (!obj.isMesh || !obj.material) return;
+        if (obj.name.includes('OvenGlass')) {
+          obj.material.transparent = true;
+          obj.material.opacity = 0.16;
+          obj.material.depthWrite = false;
+          obj.renderOrder = 9;
+        } else if (obj.name.includes('HeatingTube')) {
+          obj.material.emissive = new THREE.Color(0xff5a12);
+          obj.material.emissiveIntensity = 1.6;
+          this.ovenHeatMats.push(obj.material);
+        }
+      });
+      if (this.bakeryOvenSlot) {
+        clearExcept(this.bakeryOvenSlot);
+        this.bakeryOvenSlot.add(m);
+      }
+    });
+    loader.load(`${base}mixing_bowl.glb`, (gltf) => {
+      const m = gltf.scene;
+      if (this.bakeryBowlSlot) {
+        clearExcept(this.bakeryBowlSlot);
+        this.bakeryBowlSlot.add(m);
+      }
+    });
+    loader.load(`${base}rolling_pin.glb`, (gltf) => {
+      const m = gltf.scene;
+      if (this.bakeryPinSlot) {
+        clearExcept(this.bakeryPinSlot);
+        this.bakeryPinSlot.add(m);
+      }
+    });
+    loader.load(`${base}lame_knife.glb`, (gltf) => {
+      const m = gltf.scene;
+      tuneSteel(m);
+      if (this.bakeryLameSlot) {
+        clearExcept(this.bakeryLameSlot);
+        this.bakeryLameSlot.add(m);
       }
     });
   }
@@ -3578,7 +3624,201 @@ export class BarRenderer3D {
     }
 
     this._updateCoffeeStation(dt, state, streams);
+    this._updateBakeryStation(dt, state);
     this._setStreams(streams);
+  }
+
+  /* ============================================================
+     3D Artisan Bakery Station (Mix / Knead / Proof / Score / Oven Bake / Showcase)
+     ============================================================ */
+  _setupBakeryStation() {
+    this.bakeryStationGroup = new THREE.Group();
+    this.bakeryStationGroup.visible = false;
+    this.scene.add(this.bakeryStationGroup);
+    this.ovenHeatMats = [];
+
+    // Shared walnut wooden bakery board
+    const boardMat = new THREE.MeshStandardMaterial({ color: 0x3b2414, roughness: 0.56, metalness: 0.04 });
+    this.bakeryBoard = new THREE.Mesh(new THREE.CylinderGeometry(1.18, 1.22, 0.09, 40), boardMat);
+    this.bakeryBoard.position.set(0, MAT_TOP_Y + 0.045, 0.05);
+    this.bakeryStationGroup.add(this.bakeryBoard);
+
+    // 1. MIXING BOWL STATION
+    this.bakeryMixGroup = new THREE.Group();
+    this.bakeryMixGroup.position.set(0, MAT_TOP_Y, 0.05);
+    this.bakeryBowlSlot = new THREE.Group();
+    this.bakeryBowlSlot.scale.setScalar(1.38);
+    this.bakeryMixGroup.add(this.bakeryBowlSlot);
+
+    this.doughMat = new THREE.MeshStandardMaterial({ color: 0xf4e8cf, roughness: 0.72, metalness: 0.02 });
+    this.mixDoughMesh = new THREE.Mesh(new THREE.SphereGeometry(0.46, 28, 20), this.doughMat);
+    this.mixDoughMesh.scale.set(1.1, 0.65, 1.1);
+    this.mixDoughMesh.position.set(0, 0.44, 0);
+    this.bakeryMixGroup.add(this.mixDoughMesh);
+    this.bakeryStationGroup.add(this.bakeryMixGroup);
+
+    // 2. KNEAD / PROOF / SCORE / COMPLETE BREAD HERO GROUP
+    this.bakeryDoughGroup = new THREE.Group();
+    this.bakeryDoughGroup.position.set(0, MAT_TOP_Y + 0.1, 0.05);
+
+    this.breadHeroMat = new THREE.MeshStandardMaterial({ color: 0xf4e8cf, roughness: 0.68, metalness: 0.02 });
+    this.breadMeshHolder = new THREE.Group();
+
+    // Sculpted artisan bread loaf / boule / croissant mesh (morphed by shape!)
+    const bouleGeo = new THREE.SphereGeometry(0.58, 36, 24);
+    bouleGeo.scale(1.15, 0.66, 0.96);
+    this.breadMainMesh = new THREE.Mesh(bouleGeo, this.breadHeroMat);
+    this.breadMainMesh.position.y = 0.34;
+    this.breadMeshHolder.add(this.breadMainMesh);
+
+    // 3 Artisan score slashes on top of the bread (revealed during score & bake!)
+    const slashMat = new THREE.MeshStandardMaterial({ color: 0xffe6b8, roughness: 0.8 });
+    this.breadSlashes = [];
+    for (let i = -1; i <= 1; i++) {
+      const s = new THREE.Mesh(new THREE.CapsuleGeometry(0.032, 0.46, 6, 12), slashMat);
+      s.rotation.set(Math.PI / 2, 0, 0.45);
+      s.position.set(i * 0.22, 0.69, 0);
+      s.visible = false;
+      this.breadMeshHolder.add(s);
+      this.breadSlashes.push(s);
+    }
+    this.bakeryDoughGroup.add(this.breadMeshHolder);
+
+    // Rolling pin & scoring lame slots
+    this.bakeryPinSlot = new THREE.Group();
+    this.bakeryPinSlot.scale.setScalar(1.28);
+    this.bakeryPinSlot.position.set(0, 0.85, 0.18);
+    this.bakeryDoughGroup.add(this.bakeryPinSlot);
+
+    this.bakeryLameSlot = new THREE.Group();
+    this.bakeryLameSlot.scale.setScalar(1.35);
+    this.bakeryLameSlot.position.set(0.45, 0.95, 0.22);
+    this.bakeryLameSlot.rotation.set(0.3, 0, 2.35);
+    this.bakeryDoughGroup.add(this.bakeryLameSlot);
+
+    // Warm freshly-baked steam wisps
+    this.breadSteamPuffs = [];
+    const bpGeo = new THREE.SphereGeometry(0.12, 10, 8);
+    const bpMat = new THREE.MeshBasicMaterial({ color: 0xfff5e4, transparent: true, opacity: 0.22, depthWrite: false });
+    for (let i = 0; i < 8; i++) {
+      const sp = new THREE.Mesh(bpGeo, bpMat.clone());
+      sp.visible = false;
+      this.bakeryDoughGroup.add(sp);
+      this.breadSteamPuffs.push({ mesh: sp, phase: i / 8 });
+    }
+    this.bakeryStationGroup.add(this.bakeryDoughGroup);
+
+    // 3. BAKERY OVEN STATION (3D Blender Oven with internal warm light + bread rising inside!)
+    this.bakeryOvenGroup = new THREE.Group();
+    this.bakeryOvenGroup.position.set(0, MAT_TOP_Y, -0.18);
+    this.bakeryOvenSlot = new THREE.Group();
+    this.bakeryOvenSlot.scale.setScalar(1.48);
+    this.bakeryOvenGroup.add(this.bakeryOvenSlot);
+
+    this.ovenLight = new THREE.PointLight(0xff7a22, 0.0, 5.5, 1.5);
+    this.ovenLight.position.set(-0.18, 1.05, 0.12);
+    this.bakeryOvenGroup.add(this.ovenLight);
+    this.bakeryStationGroup.add(this.bakeryOvenGroup);
+  }
+
+  _updateBakeryStation(dt, state) {
+    const bSteps = ['mix_dough', 'knead', 'proof', 'score', 'bake'];
+    const isBakeryComplete = state.step === 'complete' && state.recipe?.venue === 'bakery';
+    const active = bSteps.includes(state.step) || isBakeryComplete;
+    this.bakeryStationGroup.visible = active;
+
+    if (!active) return;
+
+    // Hide cocktail glass whenever we are in Bakery workflow or Bakery showcase
+    this.heroGroup.visible = false;
+
+    const b = state.bakery || {};
+    const isMatcha = state.recipe?.id === 'matcha_shokupan';
+    const rawColor = new THREE.Color(isMatcha ? 0xa4c486 : 0xf4e8cf);
+    const bakedColor = new THREE.Color(isMatcha ? 0x698842 : 0xb8641c);
+
+    // Shape bread proportions by recipe
+    const shape = state.recipe?.breadShape || 'boule';
+    if (shape === 'croissant' || shape === 'roll') {
+      this.breadMainMesh.scale.set(1.38, 0.68, 0.72);
+    } else if (shape === 'loaf') {
+      this.breadMainMesh.scale.set(1.42, 0.92, 0.78);
+    } else {
+      this.breadMainMesh.scale.set(1.15, 0.72, 1.02);
+    }
+
+    this.bakeryBoard.visible = state.step !== 'mix_dough' && state.step !== 'bake';
+    this.bakeryMixGroup.visible = state.step === 'mix_dough';
+    this.bakeryOvenGroup.visible = state.step === 'bake';
+    this.bakeryDoughGroup.visible = state.step !== 'mix_dough';
+    this.bakeryPinSlot.visible = state.step === 'knead';
+    this.bakeryLameSlot.visible = state.step === 'score';
+
+    // Show score slashes after scoring
+    const scCount = b.scoreCount || 0;
+    this.breadSlashes.forEach((s, idx) => {
+      s.visible = idx < scCount;
+    });
+
+    // Steam wisps only when freshly baked!
+    this.breadSteamPuffs.forEach((sp) => {
+      sp.mesh.visible = isBakeryComplete;
+      if (isBakeryComplete) {
+        const t = (this.time * 0.9 + sp.phase) % 1;
+        sp.mesh.position.set(Math.sin(sp.phase * 15 + this.time) * 0.28, 0.85 + t * 1.05, Math.cos(sp.phase * 9) * 0.16);
+        sp.mesh.scale.setScalar(0.5 + t * 1.3);
+        sp.mesh.material.opacity = (1 - t) * 0.26;
+      }
+    });
+
+    if (state.step === 'mix_dough') {
+      this.doughMat.color.copy(rawColor);
+      const p = clamp((b.mixProgress || 0) / 100, 0, 1);
+      this.mixDoughMesh.scale.set(0.75 + p * 0.35, 0.45 + p * 0.35, 0.75 + p * 0.35);
+      if (b.isMixing) {
+        this.mixDoughMesh.rotation.y += dt * 5.2;
+        this.bakeryMixGroup.rotation.y = Math.sin(this.time * 6) * 0.08;
+      }
+    } else if (state.step === 'knead') {
+      this.bakeryDoughGroup.position.set(0, MAT_TOP_Y + 0.1, 0.05);
+      this.bakeryDoughGroup.scale.setScalar(1.0);
+      this.breadHeroMat.color.copy(rawColor);
+      const pulse = b.isKneading ? Math.sin(this.time * 12) : 0;
+      this.breadMeshHolder.scale.set(1 + pulse * 0.14, 1 - pulse * 0.16, 1 + pulse * 0.12);
+      this.bakeryPinSlot.position.set(Math.sin(this.time * 7) * (b.isKneading ? 0.38 : 0.05), 0.76 - Math.abs(pulse) * 0.08, 0.08);
+    } else if (state.step === 'proof') {
+      this.bakeryDoughGroup.position.set(0, MAT_TOP_Y + 0.1, 0.05);
+      const p = clamp((b.proofProgress || 0) / 100, 0, 1);
+      const rise = 0.78 + p * 0.48 + Math.sin(this.time * 2.4) * 0.015;
+      this.bakeryDoughGroup.scale.setScalar(rise);
+      this.breadMeshHolder.scale.set(1, 1, 1);
+      this.breadHeroMat.color.copy(rawColor);
+    } else if (state.step === 'score') {
+      this.bakeryDoughGroup.position.set(0, MAT_TOP_Y + 0.1, 0.05);
+      this.bakeryDoughGroup.scale.setScalar(1.24);
+      this.breadMeshHolder.scale.set(1, 1, 1);
+      this.breadHeroMat.color.copy(rawColor);
+      this.bakeryLameSlot.position.x = -0.35 + ((this.time * 0.7) % 1) * 0.7;
+    } else if (state.step === 'bake') {
+      const p = clamp((b.bakeProgress || 0) / 100, 0, 1);
+      // Place the bread directly inside the 3D oven cavity on the baking rack!
+      this.bakeryDoughGroup.position.set(-0.18, MAT_TOP_Y + 0.47, -0.14);
+      this.bakeryDoughGroup.scale.setScalar(0.68 + p * 0.24);
+      this.breadMeshHolder.scale.set(1, 1, 1);
+      // Real-time Maillard caramelization browning from pale dough -> golden amber crust!
+      this.breadHeroMat.color.copy(rawColor).lerp(bakedColor, Math.pow(p, 0.85));
+      this.breadHeroMat.roughness = 0.72 - p * 0.24;
+      const glow = b.isBaking ? 2.6 + Math.sin(this.time * 8) * 0.35 : 0.4;
+      this.ovenLight.intensity = glow;
+      this.ovenHeatMats.forEach((m) => { m.emissiveIntensity = b.isBaking ? 2.8 : 0.35; });
+    } else if (isBakeryComplete) {
+      this.bakeryDoughGroup.position.set(0, MAT_TOP_Y + 0.1, 0.05);
+      this.bakeryDoughGroup.scale.setScalar(1.28);
+      this.breadMeshHolder.scale.set(1, 1, 1);
+      this.breadHeroMat.color.copy(bakedColor);
+      this.breadHeroMat.roughness = 0.46;
+      this.bakeryDoughGroup.rotation.y += dt * 0.42;
+    }
   }
 
   /* ============================================================

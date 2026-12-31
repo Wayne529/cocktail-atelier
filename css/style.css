@@ -2435,6 +2435,24 @@ input {
   box-shadow: inset 0 0 0 1px rgba(218, 168, 108, 0.45);
 }
 
+.venue-pill[data-venue="bakery"].active {
+  background: linear-gradient(135deg, rgba(226, 168, 86, 0.34), rgba(148, 92, 34, 0.32));
+  color: #fce8c6;
+  box-shadow: inset 0 0 0 1px rgba(238, 186, 112, 0.52);
+}
+
+.recipe-abv.is-bakery,
+.menu-list-abv.is-bakery {
+  color: #fce7c2;
+  background: rgba(116, 68, 22, 0.74);
+  border: 1px solid rgba(236, 182, 104, 0.48);
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
 .recipe-abv.is-cafe,
 .menu-list-abv.is-cafe {
   color: #f5dfc0;
@@ -2566,7 +2584,7 @@ input {
    ============================================================ */
 .bespoke-tabs {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
   gap: 6px;
   padding: 10px 16px 0;
 }
@@ -2717,4 +2735,215 @@ input {
   font-variant-numeric: tabular-nums;
   color: var(--champagne-soft);
   font-size: 11.5px;
+}
+
+/* ============================================================
+   Social "Order a Drink from a Friend" ("向好友点一杯")
+   ============================================================ */
+.order-intro-box {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(218, 198, 168, 0.08);
+  border: 1px solid rgba(218, 198, 168, 0.22);
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--champagne-soft);
+}
+
+#input-order-prompt {
+  width: 100%;
+  resize: none;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid rgba(218, 198, 168, 0.26);
+  background: rgba(255, 250, 242, 0.05);
+  color: var(--ivory);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.5;
+  outline: none;
+}
+
+#input-order-prompt:focus {
+  border-color: rgba(229, 216, 195, 0.62);
+}
+
+.order-invite-banner {
+  position: relative;
+  z-index: 4;
+  margin: 0 16px 10px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: linear-gradient(145deg, rgba(46, 36, 24, 0.92), rgba(22, 18, 14, 0.92));
+  border: 1px solid rgba(229, 216, 195, 0.44);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.order-banner-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.order-banner-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(218, 198, 168, 0.22);
+  border: 1px solid rgba(229, 216, 195, 0.42);
+  color: var(--champagne-soft);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
+.order-banner-from {
+  font-size: 12.5px;
+  color: var(--ivory);
+  font-weight: 600;
+}
+
+.order-banner-quote {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--champagne-soft);
+  font-family: var(--font-serif-cn);
+}
+
+.order-banner-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.order-banner-actions button {
+  padding: 8px 10px;
+  font-size: 12px;
+}
+
+/* ============================================================
+   Served Drink Tasting & Received Feedback Loop (?serve= / ?fb=)
+   ============================================================ */
+.feedback-received-banner {
+  position: relative;
+  z-index: 4;
+  margin: 0 16px 10px;
+  padding: 13px 15px;
+  border-radius: 16px;
+  background: linear-gradient(145deg, rgba(36, 48, 38, 0.92), rgba(18, 22, 19, 0.94));
+  border: 1px solid rgba(154, 224, 185, 0.44);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.order-banner-pill.is-fb {
+  background: rgba(126, 200, 160, 0.22);
+  border-color: rgba(154, 224, 185, 0.48);
+  color: #d6f7e4;
+}
+
+.fb-recv-stars {
+  font-size: 16px;
+  letter-spacing: 0.14em;
+  color: #f3c974;
+}
+
+.fb-recv-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.fb-recv-tags span {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  background: rgba(255, 250, 242, 0.08);
+  border: 1px solid rgba(218, 198, 168, 0.24);
+  color: var(--champagne-soft);
+}
+
+.serve-drink-card {
+  padding: 11px 13px;
+  border-radius: 12px;
+  background: linear-gradient(145deg, rgba(218, 198, 168, 0.12), rgba(18, 15, 12, 0.72));
+  border: 1px solid rgba(229, 216, 195, 0.32);
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--champagne-soft);
+}
+
+.serve-sip-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.serve-sip-row button {
+  padding: 8px 14px;
+  font-size: 12px;
+}
+
+.serve-sip-status {
+  font-size: 11.5px;
+  color: var(--stone);
+}
+
+.star-rating-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.star-btn {
+  border: none;
+  background: transparent;
+  color: rgba(218, 198, 168, 0.26);
+  font-size: 24px;
+  line-height: 1;
+  padding: 2px;
+  cursor: pointer;
+  transition: transform 0.15s ease, color 0.15s ease;
+}
+
+.star-btn.active {
+  color: #f3c974;
+}
+
+.star-btn:active {
+  transform: scale(1.18);
+}
+
+.star-label {
+  margin-left: 6px;
+  font-size: 12px;
+  color: var(--champagne-soft);
+}
+
+#input-serve-comment {
+  width: 100%;
+  resize: none;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(218, 198, 168, 0.26);
+  background: rgba(255, 250, 242, 0.05);
+  color: var(--ivory);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.5;
+  outline: none;
+}
+
+.mini-link-btn {
+  border: none;
+  background: transparent;
+  color: var(--stone);
+  font-size: 11.5px;
+  text-decoration: underline;
+  cursor: pointer;
+  padding: 4px;
+  align-self: center;
 }

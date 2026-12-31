@@ -600,6 +600,102 @@ class SoundEngine {
     this.stopGrind();
     this.stopExtract();
     this.stopSteam();
+    this.stopOvenHum();
+  }
+
+  /* ============================================================
+     Artisan Bakery Audio Synthesis (Knead / Score / Oven Hum / Ding!)
+     ============================================================ */
+  playDoughSquish() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(160 + Math.random() * 40, now);
+    osc.frequency.exponentialRampToValueAtTime(68, now + 0.11);
+    gain.gain.setValueAtTime(0.16, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.14);
+    this._noiseBurst(0.08, 520, 1.2, 0.05);
+  }
+
+  playScoreSlash() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    this._noiseBurst(0.11, 3200, 1.6, 0.09);
+  }
+
+  startOvenHum() {
+    if (this.ovenNodes) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(72, now);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.055, now + 0.25);
+
+    const bufLen = ctx.sampleRate * 2;
+    const buf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < bufLen; i++) data[i] = Math.random() * 2 - 1;
+    const fan = ctx.createBufferSource();
+    fan.buffer = buf;
+    fan.loop = true;
+    const lpf = ctx.createBiquadFilter();
+    lpf.type = 'lowpass';
+    lpf.frequency.setValueAtTime(340, now);
+    const fGain = ctx.createGain();
+    fGain.gain.setValueAtTime(0.001, now);
+    fGain.gain.linearRampToValueAtTime(0.04, now + 0.3);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    fan.connect(lpf);
+    lpf.connect(fGain);
+    fGain.connect(ctx.destination);
+    osc.start(now);
+    fan.start(now);
+    this.ovenNodes = { osc, fan, gain, fGain };
+  }
+
+  stopOvenHum() {
+    if (!this.ovenNodes || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const { osc, fan, gain, fGain } = this.ovenNodes;
+    this.ovenNodes = null;
+    try {
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+      fGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+      osc.stop(now + 0.16);
+      fan.stop(now + 0.16);
+    } catch (_) {}
+  }
+
+  /** Classic mechanical bakery oven DING! bell */
+  playOvenDing() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [1568, 3136, 4704].forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f, now);
+      gain.gain.setValueAtTime(0.14 / (idx + 1), now);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.5 - idx * 0.3);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 1.6);
+    });
   }
 }
 

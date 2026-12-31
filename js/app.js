@@ -32,6 +32,11 @@ const STEP_LABELS = {
   extract: '4.萃取',
   steam: '5.打奶泡',
   latte_art: '6.拉花',
+  mix_dough: '1.和面',
+  knead: '2.揉面',
+  proof: '3.发酵',
+  score: '4.割包',
+  bake: '5.烘烤',
 };
 
 const els = {
@@ -111,6 +116,39 @@ const els = {
   bespokeTabs: document.getElementById('bespoke-tabs'),
   bespokePanelPrompt: document.getElementById('bespoke-panel-prompt'),
   bespokePanelDiy: document.getElementById('bespoke-panel-diy'),
+  bespokePanelOrder: document.getElementById('bespoke-panel-order'),
+  orderInviteBanner: document.getElementById('order-invite-banner'),
+  orderBannerFrom: document.getElementById('order-banner-from'),
+  orderBannerQuote: document.getElementById('order-banner-quote'),
+  btnOrderAutoMake: document.getElementById('btn-order-auto-make'),
+  btnOrderDiyMake: document.getElementById('btn-order-diy-make'),
+  inputOrderName: document.getElementById('input-order-name'),
+  orderPrefRow: document.getElementById('order-pref-row'),
+  inputOrderPrompt: document.getElementById('input-order-prompt'),
+  orderPresets: document.getElementById('order-presets'),
+  btnOrderPreview: document.getElementById('btn-order-preview'),
+  btnOrderShare: document.getElementById('btn-order-share'),
+  feedbackReceivedBanner: document.getElementById('feedback-received-banner'),
+  fbRecvTitle: document.getElementById('fb-recv-title'),
+  fbRecvStars: document.getElementById('fb-recv-stars'),
+  fbRecvTags: document.getElementById('fb-recv-tags'),
+  fbRecvComment: document.getElementById('fb-recv-comment'),
+  btnFbRecvClose: document.getElementById('btn-fb-recv-close'),
+  btnFbRecvAgain: document.getElementById('btn-fb-recv-again'),
+  serveFeedbackModal: document.getElementById('serve-feedback-modal'),
+  btnCloseServe: document.getElementById('btn-close-serve'),
+  serveModalTitle: document.getElementById('serve-modal-title'),
+  serveModalSub: document.getElementById('serve-modal-sub'),
+  serveDrinkCard: document.getElementById('serve-drink-card'),
+  btnServeSip: document.getElementById('btn-serve-sip'),
+  serveSipStatus: document.getElementById('serve-sip-status'),
+  serveStarRow: document.getElementById('serve-star-row'),
+  serveStarLabel: document.getElementById('serve-star-label'),
+  serveTagsGrid: document.getElementById('serve-tags-grid'),
+  inputServeComment: document.getElementById('input-serve-comment'),
+  btnServeSendFb: document.getElementById('btn-serve-send-fb'),
+  btnServeCheersBack: document.getElementById('btn-serve-cheers-back'),
+  btnServePreviewFb: document.getElementById('btn-serve-preview-fb'),
   inputDiyName: document.getElementById('input-diy-name'),
   diyLiveSummary: document.getElementById('diy-live-summary'),
   diyGlassGrid: document.getElementById('diy-glass-grid'),
@@ -210,6 +248,9 @@ function showToast(msg) {
 }
 
 function buildStepsOrder(recipe) {
+  if (recipe.venue === 'bakery') {
+    return ['mix_dough', 'knead', 'proof', 'score', 'bake', 'complete'];
+  }
   if (recipe.venue === 'cafe') {
     const hasMilk = (recipe.mixerSteps || []).some((m) =>
       ['fresh_milk', 'coconut_milk', 'oat_milk'].includes(m.ingredient)
@@ -285,6 +326,18 @@ function startRecipe(recipe) {
     latteStrokes: 0,
     latteArtApplied: false,
   };
+  state.bakery = {
+    mixProgress: 0,
+    isMixing: false,
+    kneadProgress: 0,
+    isKneading: false,
+    proofProgress: 0,
+    isProofing: false,
+    scoreCount: 0,
+    bakeTemp: recipe.targetTemp || 210,
+    bakeProgress: 0,
+    isBaking: false,
+  };
 
   renderer.resetVesselParticles();
   renderer.setLatteArtTexture(null);
@@ -302,7 +355,29 @@ function enterStep(stepName) {
   els.gestureHint.classList.add('hidden');
   if (els.latteArtStage) els.latteArtStage.classList.toggle('hidden', stepName !== 'latte_art');
 
-  if (stepName === 'weigh') {
+  if (stepName === 'mix_dough') {
+    state._fxManuallyCleared = false;
+    state.completePanelOpen = false;
+    if (els.cheersStageOverlay) els.cheersStageOverlay.classList.add('hidden');
+    renderer.setFriendDrink(null);
+    renderer.clearCheersFestival();
+    renderer.setShowcaseLight('warm');
+    renderer.setDynamicFx('none');
+    els.gestureHintText.textContent = '按住搅拌面粉、牛奶、酵母与黄油成团';
+    els.gestureHint.classList.remove('hidden');
+  } else if (stepName === 'knead') {
+    els.gestureHintText.textContent = '按住或轻拍揉面，揉出光滑弹性手套膜';
+    els.gestureHint.classList.remove('hidden');
+  } else if (stepName === 'proof') {
+    els.gestureHintText.textContent = '按住保持 28°C 温暖湿润，静看面团蓬松发酵至 2 倍大';
+    els.gestureHint.classList.remove('hidden');
+  } else if (stepName === 'score') {
+    els.gestureHintText.textContent = '点击或轻划 3 刀，用胡桃木割包刀划出经典面包割口';
+    els.gestureHint.classList.remove('hidden');
+  } else if (stepName === 'bake') {
+    els.gestureHintText.textContent = `调好炉温 ${state.recipe.targetTemp || 210}°C，按住烘烤至焦糖金黄出炉`;
+    els.gestureHint.classList.remove('hidden');
+  } else if (stepName === 'weigh') {
     state._fxManuallyCleared = false;
     state.completePanelOpen = false;
     if (els.cheersStageOverlay) els.cheersStageOverlay.classList.add('hidden');
@@ -423,7 +498,25 @@ function renderStepper() {
 function updateTelemetry() {
   const r = state.recipe;
   const c = state.coffee || {};
-  if (state.step === 'weigh') {
+  const b = state.bakery || {};
+  if (state.step === 'mix_dough') {
+    els.telemetryLabel.textContent = '手工称粉和面';
+    els.telemetryValue.textContent = `${Math.round(b.mixProgress || 0)}%`;
+  } else if (state.step === 'knead') {
+    els.telemetryLabel.textContent = '揉面手套膜进度';
+    els.telemetryValue.textContent = `${Math.round(b.kneadProgress || 0)}%`;
+  } else if (state.step === 'proof') {
+    const scale = (1 + ((b.proofProgress || 0) / 100)).toFixed(1);
+    els.telemetryLabel.textContent = '28°C 温暖发酵';
+    els.telemetryValue.textContent = `${scale}x · ${Math.round(b.proofProgress || 0)}%`;
+  } else if (state.step === 'score') {
+    els.telemetryLabel.textContent = '法式割包刀割口';
+    els.telemetryValue.textContent = `${b.scoreCount || 0} / 3 刀`;
+  } else if (state.step === 'bake') {
+    const min = Math.round(((b.bakeProgress || 0) / 100) * (r.targetBakeMin || 18));
+    els.telemetryLabel.textContent = `炉温 ${b.bakeTemp || 210}°C`;
+    els.telemetryValue.textContent = `${min} / ${r.targetBakeMin || 18} min`;
+  } else if (state.step === 'weigh') {
     els.telemetryLabel.textContent = '目标豆重 18.0 g';
     els.telemetryValue.textContent = `${(c.beansGrams || 0).toFixed(1)} g`;
   } else if (state.step === 'grind') {
@@ -834,10 +927,163 @@ function computeFinalScore() {
 function renderDock() {
   const r = state.recipe;
   const c = state.coffee || {};
+  const b = state.bakery || {};
   els.dock.classList.toggle('pill-mode', state.step === 'ice');
 
+  // === BAKERY STEP 1: MIX DOUGH ===
+  if (state.step === 'mix_dough') {
+    const pct = Math.min(100, b.mixProgress || 0);
+    els.dock.innerHTML = `
+      <div class="barista-metrics-row">
+        <span>手工陶盆和面 · 高筋面粉 / 酵母 / 发酵黄油</span>
+        <strong id="bake-mix-val">${Math.round(pct)}%</strong>
+      </div>
+      <div class="meter-track"><div class="meter-fill" id="bake-mix-bar" style="width:${pct}%"></div></div>
+      <div class="btn-row">
+        <button id="btn-bake-mix" class="btn-hold" type="button">按住搅拌和面</button>
+      </div>
+    `;
+    const btn = document.getElementById('btn-bake-mix');
+    btn.addEventListener('pointerdown', (e) => { e.preventDefault(); state.bakery.isMixing = true; btn.classList.add('holding'); sound.playDoughSquish(); });
+    const stop = () => { state.bakery.isMixing = false; btn.classList.remove('holding'); };
+    btn.addEventListener('pointerup', stop); btn.addEventListener('pointerleave', stop); btn.addEventListener('pointercancel', stop);
+    return;
+  }
+
+  // === BAKERY STEP 2: KNEAD DOUGH ===
+  if (state.step === 'knead') {
+    const pct = Math.min(100, b.kneadProgress || 0);
+    els.dock.innerHTML = `
+      <div class="barista-metrics-row">
+        <span>胡桃木案板揉面 · 目标揉出透光手套膜</span>
+        <strong id="bake-knead-val">${Math.round(pct)}%</strong>
+      </div>
+      <div class="meter-track"><div class="meter-fill" id="bake-knead-bar" style="width:${pct}%"></div></div>
+      <div class="btn-row">
+        <button id="btn-bake-knead" class="btn-hold" type="button">按住揉压折叠面团</button>
+      </div>
+    `;
+    const btn = document.getElementById('btn-bake-knead');
+    btn.addEventListener('pointerdown', (e) => { e.preventDefault(); state.bakery.isKneading = true; btn.classList.add('holding'); sound.playDoughSquish(); });
+    const stop = () => { state.bakery.isKneading = false; btn.classList.remove('holding'); };
+    btn.addEventListener('pointerup', stop); btn.addEventListener('pointerleave', stop); btn.addEventListener('pointercancel', stop);
+    return;
+  }
+
+  // === BAKERY STEP 3: WARM PROOFING ===
+  if (state.step === 'proof') {
+    const pct = Math.min(100, b.proofProgress || 0);
+    els.dock.innerHTML = `
+      <div class="barista-metrics-row">
+        <span>28°C · 75% 湿度温暖发酵 · 体积膨胀至 2.0x</span>
+        <strong id="bake-proof-val">${(1 + pct / 100).toFixed(1)}x</strong>
+      </div>
+      <div class="meter-track"><div class="meter-fill" id="bake-proof-bar" style="width:${pct}%"></div></div>
+      <div class="btn-row">
+        <button id="btn-bake-proof" class="btn-hold" type="button">按住恒温发酵醒发</button>
+      </div>
+    `;
+    const btn = document.getElementById('btn-bake-proof');
+    btn.addEventListener('pointerdown', (e) => { e.preventDefault(); state.bakery.isProofing = true; btn.classList.add('holding'); });
+    const stop = () => { state.bakery.isProofing = false; btn.classList.remove('holding'); };
+    btn.addEventListener('pointerup', stop); btn.addEventListener('pointerleave', stop); btn.addEventListener('pointercancel', stop);
+    return;
+  }
+
+  // === BAKERY STEP 4: ARTISAN SCORING (LAME KNIFE) ===
+  if (state.step === 'score') {
+    const cnt = b.scoreCount || 0;
+    els.dock.innerHTML = `
+      <div class="barista-metrics-row">
+        <span>法式胡桃木割包刀 · 45° 利落划出 3 道割口</span>
+        <strong>${cnt} / 3 刀</strong>
+      </div>
+      <div class="btn-row">
+        <button id="btn-bake-slash" class="btn-primary" type="button">${cnt < 3 ? `划第 ${cnt + 1} 刀割口` : '送入复古烤箱'}</button>
+      </div>
+    `;
+    document.getElementById('btn-bake-slash').addEventListener('click', () => {
+      if (state.bakery.scoreCount < 3) {
+        state.bakery.scoreCount += 1;
+        sound.playScoreSlash();
+        sensors.haptic([16]);
+        updateTelemetry();
+        if (state.bakery.scoreCount >= 3) {
+          showToast('割包完成 · 准备入炉烘烤！');
+          setTimeout(() => enterStep('bake'), 520);
+        } else {
+          renderDock();
+        }
+      } else {
+        enterStep('bake');
+      }
+    });
+    return;
+  }
+
+  // === BAKERY STEP 5: OVEN BAKING ===
+  if (state.step === 'bake') {
+    const pct = Math.min(100, b.bakeProgress || 0);
+    const targetT = r.targetTemp || 210;
+    const curT = b.bakeTemp || targetT;
+    const diffT = Math.abs(curT - targetT);
+    els.dock.innerHTML = `
+      <div class="barista-metrics-row">
+        <span>${diffT <= 10 ? `黄金炉温 ${targetT}°C · 完美美拉德上色` : `建议调至 ${targetT}°C 左右`}</span>
+        <strong id="bake-oven-val">${curT}°C · ${Math.round(pct)}%</strong>
+      </div>
+      <div class="steam-slider-row">
+        <span>170°C</span>
+        <input id="input-oven-temp" type="range" min="170" max="240" step="5" value="${curT}" />
+        <span>240°C</span>
+      </div>
+      <div class="meter-track"><div class="meter-fill" id="bake-oven-bar" style="width:${pct}%"></div></div>
+      <div class="btn-row">
+        <button id="btn-bake-oven" class="btn-hold" type="button">按住开启烤箱烘烤</button>
+      </div>
+    `;
+    const slider = document.getElementById('input-oven-temp');
+    slider.addEventListener('input', () => {
+      state.bakery.bakeTemp = Number(slider.value);
+      updateTelemetry();
+      renderDock();
+    });
+    const btn = document.getElementById('btn-bake-oven');
+    btn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      state.bakery.isBaking = true;
+      btn.classList.add('holding');
+      sound.startOvenHum();
+    });
+    const stop = () => {
+      state.bakery.isBaking = false;
+      btn.classList.remove('holding');
+      sound.stopOvenHum();
+    };
+    btn.addEventListener('pointerup', stop); btn.addEventListener('pointerleave', stop); btn.addEventListener('pointercancel', stop);
+    return;
+  }
+
   // === BARISTA STEP 1: WEIGH COFFEE BEANS (18.0g) ===
-  if (state.step === 'weigh') {
+  const b = state.bakery || {};
+  if (state.step === 'mix_dough') {
+    els.telemetryLabel.textContent = '手工称粉和面';
+    els.telemetryValue.textContent = `${Math.round(b.mixProgress || 0)}%`;
+  } else if (state.step === 'knead') {
+    els.telemetryLabel.textContent = '揉面手套膜进度';
+    els.telemetryValue.textContent = `${Math.round(b.kneadProgress || 0)}%`;
+  } else if (state.step === 'proof') {
+    const scale = (1 + ((b.proofProgress || 0) / 100)).toFixed(1);
+    els.telemetryLabel.textContent = '28°C 温暖发酵';
+    els.telemetryValue.textContent = `${scale}x · ${Math.round(b.proofProgress || 0)}%`;
+  } else if (state.step === 'score') {
+    els.telemetryLabel.textContent = '法式割包刀割口';
+    els.telemetryValue.textContent = `${b.scoreCount || 0} / 3 刀`;
+  } else if (state.step === 'bake') {
+    const min = Math.round(((b.bakeProgress || 0) / 100) * (r.targetBakeMin || 18));
+    els.telemetryLabel.textContent = `炉温 ${b.bakeTemp || 210}°C`;
+    els.telemetryValue.textContent = `${min} / ${r.targetBakeMin || 18} min`;
+  } else if (state.step === 'weigh') {
     const pct = Math.min(100, ((c.beansGrams || 0) / 22) * 100);
     const ready = (c.beansGrams || 0) >= 16.5;
     els.dock.innerHTML = `
@@ -1336,6 +1582,8 @@ function renderDock() {
         <button id="btn-toggle-studio" class="btn-secondary" style="flex:0.72" type="button">${panelOpen ? '收起' : '品鉴·灯光'}</button>
         ${state.incomingCheers
           ? `<button id="btn-go-cheers" class="btn-primary" style="flex:1.15" type="button">与「${state.incomingCheers.from}」干杯</button>`
+          : state.incomingOrder
+          ? `<button id="btn-deliver-order" class="btn-primary" style="flex:1.15" type="button">端给「${state.incomingOrder.from}」</button>`
           : `<button id="btn-invite-cheers" class="btn-primary" style="flex:1.05" type="button">邀友干杯</button>`}
         <button id="btn-open-share" class="btn-secondary" style="flex:0.72" type="button">海报</button>
         <button id="btn-next-drink" class="btn-secondary" style="flex:0.55" type="button">换杯</button>
@@ -1348,6 +1596,8 @@ function renderDock() {
     });
     const goCheersBtn = document.getElementById('btn-go-cheers');
     if (goCheersBtn) goCheersBtn.addEventListener('click', () => enterCheersStage(state.incomingCheers));
+    const deliverOrderBtn = document.getElementById('btn-deliver-order');
+    if (deliverOrderBtn) deliverOrderBtn.addEventListener('click', deliverFulfilledOrder);
     const inviteCheersBtn = document.getElementById('btn-invite-cheers');
     if (inviteCheersBtn) inviteCheersBtn.addEventListener('click', openCheersInviteModal);
     els.dock.querySelectorAll('[data-slight]').forEach((btn) => {
@@ -1618,7 +1868,7 @@ function openMenuModal() {
 let activeVenue = 'bar'; // 'bar' (微醺酒吧) | 'cafe' (手作咖啡厅)
 
 function setActiveVenue(venue) {
-  if (venue !== 'bar' && venue !== 'cafe') return;
+  if (!['bar', 'cafe', 'bakery'].includes(venue)) return;
   if (activeVenue === venue) return;
   activeVenue = venue;
   activeMenuFilter = 'all';
@@ -1631,14 +1881,18 @@ function setActiveVenue(venue) {
     });
   }
   if (els.menuBrandEn) {
-    els.menuBrandEn.textContent = activeVenue === 'cafe' ? 'L’ATELIER DU CAFÉ' : 'L’ATELIER DU BAR';
+    els.menuBrandEn.textContent =
+      activeVenue === 'bakery' ? 'L’ATELIER BOULANGERIE' : activeVenue === 'cafe' ? 'L’ATELIER DU CAFÉ' : 'L’ATELIER DU BAR';
   }
   if (els.menuModalTitle) {
-    els.menuModalTitle.textContent = activeVenue === 'cafe' ? '手作咖啡厅' : '微醺酒单';
+    els.menuModalTitle.textContent =
+      activeVenue === 'bakery' ? '法式烘焙坊' : activeVenue === 'cafe' ? '手作咖啡厅' : '微醺酒单';
   }
   if (els.menuSearchInput) {
     els.menuSearchInput.placeholder =
-      activeVenue === 'cafe'
+      activeVenue === 'bakery'
+        ? '搜索面包与烘焙风味（如 可颂 / 酸种欧包 / 抹茶吐司 / 海盐卷）'
+        : activeVenue === 'cafe'
         ? '搜索咖啡、奶底或风味（如 脏咖啡 / 生椰 / 汤力 / 抹茶）'
         : '搜索酒名、基酒、杯型或原料（如 威士忌 / 无酒精 / 蓝柑）';
   }
@@ -1661,6 +1915,8 @@ function getFilteredRecipes() {
     const matchFilter =
       activeMenuFilter === 'all'
         ? true
+        : activeVenue === 'bakery'
+        ? r.bakeryCategory === activeMenuFilter
         : activeVenue === 'cafe'
         ? r.cafeCategory === activeMenuFilter
         : activeMenuFilter === 'zero'
@@ -1787,7 +2043,14 @@ function renderRecipeList() {
   const venueRecipes = RECIPES.filter((r) => (r.venue || 'bar') === activeVenue);
   const zeroCount = venueRecipes.filter((r) => r.nonAlcoholic).length;
   const filters =
-    activeVenue === 'cafe'
+    activeVenue === 'bakery'
+      ? [
+          { id: 'all', label: `全部面包 ${venueRecipes.length}` },
+          { id: 'pastry', label: '黄油酥皮' },
+          { id: 'artisan', label: '酸种欧包' },
+          { id: 'soft', label: '日式生吐司' },
+        ]
+      : activeVenue === 'cafe'
       ? [
           { id: 'all', label: `全部咖啡 ${venueRecipes.length}` },
           { id: 'layered', label: '瀑布分层' },
@@ -1867,7 +2130,9 @@ function renderRecipeList() {
                     <span class="recipe-name">${r.name}</span>
                     <span class="recipe-en">${r.en}</span>
                   </div>
-                  ${r.venue === 'cafe'
+                  ${r.venue === 'bakery'
+                    ? `<span class="recipe-abv is-bakery">烤箱 ${r.abvEstimate}</span>`
+                    : r.venue === 'cafe'
                     ? `<span class="recipe-abv is-cafe">手作咖啡 · 0%</span>`
                     : r.nonAlcoholic
                     ? `<span class="recipe-abv is-zero">0.0% 驾车友好</span>`
@@ -1997,7 +2262,9 @@ function renderRecipeList() {
                   <span class="menu-list-name">${r.name}</span>
                   <span class="menu-list-en">${r.en}</span>
                 </div>
-                ${r.venue === 'cafe'
+                ${r.venue === 'bakery'
+                  ? `<span class="menu-list-abv is-bakery">烤箱 ${r.abvEstimate}</span>`
+                  : r.venue === 'cafe'
                   ? `<span class="menu-list-abv is-cafe">手作咖啡 · 0%</span>`
                   : r.nonAlcoholic
                   ? `<span class="menu-list-abv is-zero">0.0% 驾车友好</span>`
@@ -2757,10 +3024,442 @@ if (els.bespokeTabs) {
       els.bespokeTabs.querySelectorAll('[data-btab]').forEach((t) => t.classList.toggle('active', t === tab));
       if (els.bespokePanelPrompt) els.bespokePanelPrompt.classList.toggle('hidden', mode !== 'prompt');
       if (els.bespokePanelDiy) els.bespokePanelDiy.classList.toggle('hidden', mode !== 'diy');
+      if (els.bespokePanelOrder) els.bespokePanelOrder.classList.toggle('hidden', mode !== 'order');
       if (mode === 'diy') renderDiyBuilder();
       sound.playTap();
     });
   });
+}
+
+/* ============================================================
+   Social "Order a Drink from a Friend" ("向好友点一杯" ?order=...)
+   ============================================================ */
+const ORDER_PRESETS = [
+  '刚加完班累瘫了，求给我调一杯酸甜解腻带气泡的！',
+  '今晚我要开车，请我喝一杯高颜值 0% 无酒精特调吧～',
+  '心情有点复杂，想要一杯烈一点、带微苦回甘的深夜酒',
+  '下午犯困没精神，求一杯丝绒拉花手作咖啡续命！',
+  '想要一杯红蓝或日落渐变的梦幻特调，用来发朋友圈～',
+];
+
+let selectedOrderPref = 'bar'; // 'bar' | 'zero' | 'cafe'
+
+function parseIncomingOrderFromUrl() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const raw = params.get('order');
+    if (!raw) return null;
+    const data = decodeCheersPayload(raw);
+    if (!data || !data.p) return null;
+    return {
+      from: String(data.f || '好友').slice(0, 12),
+      prompt: String(data.p).slice(0, 100),
+      pref: ['bar', 'zero', 'cafe'].includes(data.t) ? data.t : 'bar',
+    };
+  } catch {
+    return null;
+  }
+}
+
+function showIncomingOrderBanner(order) {
+  state.incomingOrder = order;
+  if (!order || !els.orderInviteBanner) return;
+  const prefLabel = order.pref === 'cafe' ? '手作咖啡' : order.pref === 'zero' ? '0% 无酒精特调' : '微醺鸡尾酒';
+  if (els.orderBannerFrom) els.orderBannerFrom.textContent = `「${order.from}」向你点了一杯${prefLabel}`;
+  if (els.orderBannerQuote) els.orderBannerQuote.textContent = `「${order.prompt}」`;
+  els.orderInviteBanner.classList.remove('hidden');
+}
+
+function buildOrderShareUrl() {
+  const from = (els.inputOrderName?.value || els.inputBartender?.value || '好友').trim() || '好友';
+  const prompt = (els.inputOrderPrompt?.value || ORDER_PRESETS[0]).trim();
+  const payload = { f: from, p: prompt, t: selectedOrderPref };
+  const base = `${window.location.origin}${window.location.pathname}`;
+  return { url: `${base}?order=${encodeCheersPayload(payload)}`, from, prompt, pref: selectedOrderPref };
+}
+
+async function deliverFulfilledOrder() {
+  const ord = state.incomingOrder;
+  if (!ord) return;
+  const from = (els.inputBartender?.value || '专属调酒师').trim() || '专属调酒师';
+  const compactLayers = (state.vesselLayers || [])
+    .filter((l) => l.amount > 0.5)
+    .slice(0, 6)
+    .map((l) => [l.ingredient, Math.round(l.amount)]);
+  const servePayload = {
+    f: from,
+    to: ord.from,
+    op: ord.prompt.slice(0, 48),
+    rn: state.recipe.name,
+    abv: state.recipe.abvEstimate || '0.0%',
+    glass: state.recipe.glass,
+    fm: state.hasFoam ? 1 : 0,
+    sc: state.scoreData ? `${state.scoreData.rank} · ${state.scoreData.total}分` : 'S · 96分',
+    l: compactLayers,
+    g: (state.garnishes || []).slice(0, 3),
+  };
+  const base = `${window.location.origin}${window.location.pathname}`;
+  const serveUrl = `${base}?serve=${encodeCheersPayload(servePayload)}`;
+  const replyText = `「${from}」接单出杯啦！已按你的诉求为你亲手调制【${state.recipe.name}】（${servePayload.abv} · ${servePayload.sc}）：「${ord.prompt}」\n点击接杯试喝并给我打分反馈：${serveUrl}`;
+  sound.playTap();
+  // Also store locally so the user can preview the recipient's tasting & feedback modal immediately!
+  state.lastServedPayload = {
+    from,
+    to: ord.from,
+    orderPrompt: ord.prompt,
+    recipeName: state.recipe.name,
+    abv: servePayload.abv,
+    glass: servePayload.glass,
+    hasFoam: !!servePayload.fm,
+    scoreText: servePayload.sc,
+    layers: compactLayers.map(([ingredient, amount]) => ({ ingredient, amount })),
+    garnishes: servePayload.g,
+  };
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: `你的特调「${state.recipe.name}」已出杯！`, text: replyText, url: serveUrl });
+      showToast(`已端给「${ord.from}」· 等待 TA 品鉴打分！`);
+      return;
+    } catch (_) {}
+  }
+  try {
+    await navigator.clipboard.writeText(replyText);
+    showToast(`出杯链接已复制！已同步打开品鉴反馈预览`);
+    setTimeout(() => openServedDrinkFeedback(state.lastServedPayload), 650);
+  } catch {
+    window.prompt('复制以下出杯链接发给好友品鉴：', replyText);
+  }
+}
+
+if (els.orderPresets) {
+  els.orderPresets.innerHTML = ORDER_PRESETS
+    .map((txt, idx) => `<button class="bespoke-chip" data-opreset="${idx}" type="button">${txt}</button>`)
+    .join('');
+  els.orderPresets.querySelectorAll('[data-opreset]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (els.inputOrderPrompt) els.inputOrderPrompt.value = ORDER_PRESETS[Number(btn.dataset.opreset)] || '';
+      sound.playTap();
+    });
+  });
+}
+
+if (els.orderPrefRow) {
+  els.orderPrefRow.querySelectorAll('[data-opref]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      selectedOrderPref = btn.dataset.opref;
+      els.orderPrefRow.querySelectorAll('[data-opref]').forEach((b) => b.classList.toggle('active', b === btn));
+      sound.playTap();
+    });
+  });
+}
+
+if (els.btnOrderShare) {
+  els.btnOrderShare.addEventListener('click', async () => {
+    const { url, from, prompt, pref } = buildOrderShareUrl();
+    const prefName = pref === 'cafe' ? '手作咖啡' : pref === 'zero' ? '无酒精特调' : '微醺鸡尾酒';
+    const shareText = `「${from}」向你点了一杯${prefName}：「${prompt}」\n点击化身我的专属调酒师帮我亲手调一杯：${url}`;
+    sound.playTap();
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: `${from} 想喝一杯 · 求你帮我调`, text: shareText, url });
+        showToast('点单已发出 · 等待好友为你出杯！');
+        return;
+      } catch (_) {}
+    }
+    try {
+      await navigator.clipboard.writeText(shareText);
+      showToast('点单链接已复制，快发微信让好友帮你调酒！');
+    } catch {
+      window.prompt('复制以下点单链接发给好友：', shareText);
+    }
+  });
+}
+
+if (els.btnOrderPreview) {
+  els.btnOrderPreview.addEventListener('click', () => {
+    const { from, prompt, pref } = buildOrderShareUrl();
+    sound.playTap();
+    closeBespokeModal();
+    showIncomingOrderBanner({ from, prompt, pref });
+    showToast('已切换为好友接单视角，试试帮 TA 调这杯酒！');
+  });
+}
+
+if (els.btnOrderAutoMake) {
+  els.btnOrderAutoMake.addEventListener('click', () => {
+    const ord = state.incomingOrder;
+    if (!ord) return;
+    const promptWithPref = ord.pref === 'zero' ? `${ord.prompt} 无酒精 驾车` : ord.prompt;
+    const recipe = composeBespokeRecipe(promptWithPref, 0, ord.pref === 'cafe' ? 'cafe' : 'bar');
+    sound.playSnap();
+    if (els.menuModal) els.menuModal.classList.add('hidden');
+    if (els.inputNote) els.inputNote.value = `致「${ord.from}」：${ord.prompt}`;
+    startRecipe(recipe);
+    showToast(`已接单！正在为「${ord.from}」调制「${recipe.name}」`);
+  });
+}
+
+if (els.btnOrderDiyMake) {
+  els.btnOrderDiyMake.addEventListener('click', () => {
+    const ord = state.incomingOrder;
+    sound.playTap();
+    openBespokeModal();
+    if (els.bespokeTabs) {
+      const diyTab = els.bespokeTabs.querySelector('[data-btab="diy"]');
+      if (diyTab) diyTab.click();
+    }
+    if (ord && els.inputDiyName) {
+      els.inputDiyName.value = `致${ord.from}的特调`;
+    }
+  });
+}
+
+// Boot check: did a friend send us a Drink Order link (?order=...) or Served Drink (?serve=...) or Tasting Feedback (?fb=...)?
+const SERVE_STAR_LABELS = {
+  1: '1星 · 黑暗料理但心意满分',
+  2: '2星 · 味道有点奇特，下次轻点倒',
+  3: '3星 · 不错哦，微醺刚刚好',
+  4: '4星 · 惊艳好喝，直追清吧水准',
+  5: '5星 · 封神特调，立刻再给我调一杯！',
+};
+const SERVE_FEEDBACK_TAGS = [
+  '颜值封神', '酸甜刚好', '直击灵魂', '微醺上头', '比酒吧还好喝', '驾车安心', '下次还点你',
+];
+const serveFbState = {
+  served: null,
+  stars: 5,
+  tags: new Set(['颜值封神', '直击灵魂']),
+  sipped: false,
+};
+
+function parseIncomingServeFromUrl() {
+  try {
+    const raw = new URLSearchParams(window.location.search).get('serve');
+    if (!raw) return null;
+    const d = decodeCheersPayload(raw);
+    if (!d || !d.glass) return null;
+    return {
+      from: String(d.f || '好友').slice(0, 12),
+      to: String(d.to || '你').slice(0, 12),
+      orderPrompt: String(d.op || '').slice(0, 80),
+      recipeName: String(d.rn || '专属特调').slice(0, 18),
+      abv: String(d.abv || '0.0%'),
+      glass: d.glass,
+      hasFoam: !!d.fm,
+      scoreText: String(d.sc || 'S'),
+      layers: Array.isArray(d.l) ? d.l.map(([ingredient, amount]) => ({ ingredient, amount })) : [],
+      garnishes: Array.isArray(d.g) ? d.g : [],
+    };
+  } catch {
+    return null;
+  }
+}
+
+function parseIncomingFeedbackFromUrl() {
+  try {
+    const raw = new URLSearchParams(window.location.search).get('fb');
+    if (!raw) return null;
+    const d = decodeCheersPayload(raw);
+    if (!d || !d.s) return null;
+    return {
+      from: String(d.f || '好友').slice(0, 12),
+      recipeName: String(d.rn || '特调').slice(0, 18),
+      stars: Math.max(1, Math.min(5, Number(d.s) || 5)),
+      tags: Array.isArray(d.tg) ? d.tg.slice(0, 5) : [],
+      comment: String(d.c || '太好喝啦，谢谢你的专属特调！').slice(0, 80),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function renderServeFeedbackControls() {
+  if (els.serveStarRow) {
+    els.serveStarRow.querySelectorAll('[data-star]').forEach((btn) => {
+      btn.classList.toggle('active', Number(btn.dataset.star) <= serveFbState.stars);
+    });
+  }
+  if (els.serveStarLabel) {
+    els.serveStarLabel.textContent = SERVE_STAR_LABELS[serveFbState.stars] || '5星 · 封神特调';
+  }
+  if (els.serveTagsGrid) {
+    els.serveTagsGrid.innerHTML = SERVE_FEEDBACK_TAGS.map(
+      (tag) => `<button class="diy-chip ${serveFbState.tags.has(tag) ? 'active' : ''}" data-stag="${tag}" type="button">${tag}</button>`
+    ).join('');
+    els.serveTagsGrid.querySelectorAll('[data-stag]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tag = btn.dataset.stag;
+        if (serveFbState.tags.has(tag)) serveFbState.tags.delete(tag);
+        else serveFbState.tags.add(tag);
+        sound.playTap();
+        renderServeFeedbackControls();
+      });
+    });
+  }
+}
+
+function openServedDrinkFeedback(served) {
+  if (!served || !els.serveFeedbackModal) return;
+  serveFbState.served = served;
+  serveFbState.stars = 5;
+  serveFbState.sipped = false;
+  if (els.menuModal) els.menuModal.classList.add('hidden');
+
+  // Render the friend's exact 3D drink live on the bar stage behind the modal!
+  state.activeVessel = GLASSWARE[served.glass] ? served.glass : 'rocks';
+  state.vesselLayers = served.layers.length ? served.layers : [{ ingredient: 'gin', amount: 45 }, { ingredient: 'tonic_water', amount: 90 }];
+  state.hasFoam = !!served.hasFoam;
+  state.garnishes = served.garnishes || [];
+  state.step = 'complete';
+  renderer.resetVesselParticles();
+  if (!['coupe', 'margarita', 'martini'].includes(state.activeVessel)) {
+    for (let i = 0; i < 5; i++) renderer.spawnIceCube(state.activeVessel, i);
+  }
+  els.hudName.textContent = served.recipeName;
+  els.hudMeta.textContent = `由「${served.from}」为你亲手调制 · ${served.abv}`;
+
+  if (els.serveModalTitle) els.serveModalTitle.textContent = `「${served.from}」端来一杯【${served.recipeName}】`;
+  if (els.serveModalSub) els.serveModalSub.textContent = `调酒评级 ${served.scoreText} · ${served.abv} · 请品尝并回赠你的评价`;
+  if (els.serveDrinkCard) {
+    els.serveDrinkCard.innerHTML = served.orderPrompt
+      ? `<strong>回应你的点单诉求：</strong>「${served.orderPrompt}」<br/>TA 已为你完成 3D 现调，点下方试喝并把你的品鉴反馈发回给 TA 吧！`
+      : `「${served.from}」为你亲手调制了这杯【${served.recipeName}】，点下方试喝并给 TA 写一句微醺反馈！`;
+  }
+  if (els.serveSipStatus) els.serveSipStatus.textContent = '轻点试喝，感受冰块与香气';
+  renderServeFeedbackControls();
+  els.serveFeedbackModal.classList.remove('hidden');
+}
+
+function showReceivedFeedbackBanner(fb) {
+  if (!fb || !els.feedbackReceivedBanner) return;
+  if (els.fbRecvTitle) els.fbRecvTitle.textContent = `「${fb.from}」品鉴了你的【${fb.recipeName}】`;
+  if (els.fbRecvStars) els.fbRecvStars.textContent = '★'.repeat(fb.stars) + '☆'.repeat(5 - fb.stars);
+  if (els.fbRecvTags) {
+    els.fbRecvTags.innerHTML = (fb.tags || []).map((t) => `<span>${t}</span>`).join('');
+  }
+  if (els.fbRecvComment) els.fbRecvComment.textContent = `「${fb.comment}」`;
+  els.feedbackReceivedBanner.classList.remove('hidden');
+}
+
+function buildFeedbackSharePayload() {
+  const s = serveFbState.served;
+  const from = s?.to && s.to !== '你' ? s.to : (els.inputBartender?.value?.trim() || '点单好友');
+  const comment = (els.inputServeComment?.value || SERVE_STAR_LABELS[serveFbState.stars]).trim();
+  const payload = {
+    f: from,
+    rn: s?.recipeName || '专属特调',
+    s: serveFbState.stars,
+    tg: Array.from(serveFbState.tags),
+    c: comment,
+  };
+  const base = `${window.location.origin}${window.location.pathname}`;
+  return { url: `${base}?fb=${encodeCheersPayload(payload)}`, fb: { from, recipeName: payload.rn, stars: payload.s, tags: payload.tg, comment } };
+}
+
+if (els.serveStarRow) {
+  els.serveStarRow.querySelectorAll('[data-star]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      serveFbState.stars = Number(btn.dataset.star) || 5;
+      sound.playTap();
+      renderServeFeedbackControls();
+    });
+  });
+}
+if (els.btnServeSip) {
+  els.btnServeSip.addEventListener('click', () => {
+    serveFbState.sipped = true;
+    sound.playCrystalClink();
+    sensors.haptic([18, 24, 14]);
+    renderer.addAromaSparkles(0, 1.9, 14);
+    if (els.serveSipStatus) {
+      els.serveSipStatus.textContent = '已轻抿一口 · 冰爽香气在舌尖散开！';
+    }
+    showToast('Mmm… 冰爽顺滑，太对味了！');
+  });
+}
+if (els.btnCloseServe) {
+  els.btnCloseServe.addEventListener('click', () => els.serveFeedbackModal.classList.add('hidden'));
+}
+if (els.btnServeSendFb) {
+  els.btnServeSendFb.addEventListener('click', async () => {
+    const { url, fb } = buildFeedbackSharePayload();
+    const starsStr = '★'.repeat(fb.stars);
+    const tagsStr = fb.tags.length ? `[${fb.tags.join(' · ')}]` : '';
+    const shareText = `「${fb.from}」刚品尝了你调的【${fb.recipeName}】并给出 ${starsStr} 好评 ${tagsStr}：「${fb.comment}」\n点击查收你的专属五星反馈卡：${url}`;
+    sound.playSuccessChord();
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: `收到 ${fb.from} 的 ${fb.stars} 星品鉴反馈！`, text: shareText, url });
+        showToast('品鉴反馈已发回给好友！');
+        return;
+      } catch (_) {}
+    }
+    try {
+      await navigator.clipboard.writeText(shareText);
+      showToast('品鉴反馈链接已复制，快发微信夸夸 TA 吧！');
+    } catch {
+      window.prompt('复制以下品鉴反馈发给好友：', shareText);
+    }
+  });
+}
+if (els.btnServePreviewFb) {
+  els.btnServePreviewFb.addEventListener('click', () => {
+    const { fb } = buildFeedbackSharePayload();
+    sound.playSuccessChord();
+    if (els.serveFeedbackModal) els.serveFeedbackModal.classList.add('hidden');
+    openMenuModal();
+    showReceivedFeedbackBanner(fb);
+    showToast('已切换为调酒好友视角，查收你的品鉴反馈卡！');
+  });
+}
+if (els.btnServeCheersBack) {
+  els.btnServeCheersBack.addEventListener('click', () => {
+    const s = serveFbState.served;
+    if (s) {
+      state.incomingCheers = {
+        from: s.from,
+        msg: `我为你调了【${s.recipeName}】，你也调一杯跟我碰杯吧！`,
+        recipeId: 'served',
+        recipeName: s.recipeName,
+        glass: s.glass,
+        hasFoam: s.hasFoam,
+        layers: s.layers,
+      };
+      if (els.cheersInviteBanner && els.cheersBannerText) {
+        els.cheersBannerText.textContent = `「${s.from}」端来了【${s.recipeName}】— 再选一杯调完即可与 TA 3D 碰杯！`;
+        els.cheersInviteBanner.classList.remove('hidden');
+      }
+    }
+    if (els.serveFeedbackModal) els.serveFeedbackModal.classList.add('hidden');
+    openMenuModal();
+    sound.playTap();
+  });
+}
+if (els.btnFbRecvClose) {
+  els.btnFbRecvClose.addEventListener('click', () => {
+    if (els.feedbackReceivedBanner) els.feedbackReceivedBanner.classList.add('hidden');
+    sound.playTap();
+  });
+}
+if (els.btnFbRecvAgain) {
+  els.btnFbRecvAgain.addEventListener('click', () => {
+    if (els.feedbackReceivedBanner) els.feedbackReceivedBanner.classList.add('hidden');
+    openBespokeModal();
+    sound.playTap();
+  });
+}
+
+const bootOrder = parseIncomingOrderFromUrl();
+if (bootOrder) {
+  showIncomingOrderBanner(bootOrder);
+}
+const bootServe = parseIncomingServeFromUrl();
+if (bootServe) {
+  setTimeout(() => openServedDrinkFeedback(bootServe), 220);
+}
+const bootFb = parseIncomingFeedbackFromUrl();
+if (bootFb) {
+  showReceivedFeedbackBanner(bootFb);
 }
 
 if (els.diyMethodRow) {
@@ -3450,6 +4149,67 @@ function tick(now) {
         state.accuracyScores.push(Math.round(84 + avgQ * 16));
         showToast('62°C 丝绒微米奶泡就绪 · 进入拉花台！');
         setTimeout(() => enterStep('latte_art'), 550);
+      }
+    }
+  }
+
+  // Artisan Bakery Interactive Loops (Mix -> Knead -> Proof -> Bake)
+  if (state.bakery) {
+    const b = state.bakery;
+    if (state.step === 'mix_dough' && b.isMixing && b.mixProgress < 100) {
+      b.mixProgress = Math.min(100, b.mixProgress + 36 * dt);
+      const v = document.getElementById('bake-mix-val');
+      const bar = document.getElementById('bake-mix-bar');
+      if (v) v.textContent = `${Math.round(b.mixProgress)}%`;
+      if (bar) bar.style.width = `${b.mixProgress}%`;
+      updateTelemetry();
+      if (b.mixProgress >= 100) {
+        b.isMixing = false;
+        showToast('和面完成 · 移至胡桃木案板揉面');
+        setTimeout(() => enterStep('knead'), 460);
+      }
+    } else if (state.step === 'knead' && b.isKneading && b.kneadProgress < 100) {
+      const prevStep = Math.floor(b.kneadProgress / 20);
+      b.kneadProgress = Math.min(100, b.kneadProgress + 30 * dt);
+      if (Math.floor(b.kneadProgress / 20) > prevStep) sound.playDoughSquish();
+      const v = document.getElementById('bake-knead-val');
+      const bar = document.getElementById('bake-knead-bar');
+      if (v) v.textContent = `${Math.round(b.kneadProgress)}%`;
+      if (bar) bar.style.width = `${b.kneadProgress}%`;
+      updateTelemetry();
+      if (b.kneadProgress >= 100) {
+        b.isKneading = false;
+        showToast('揉出光滑手套膜 · 进入 28°C 温暖发酵');
+        setTimeout(() => enterStep('proof'), 480);
+      }
+    } else if (state.step === 'proof' && b.isProofing && b.proofProgress < 100) {
+      b.proofProgress = Math.min(100, b.proofProgress + 34 * dt);
+      const v = document.getElementById('bake-proof-val');
+      const bar = document.getElementById('bake-proof-bar');
+      if (v) v.textContent = `${(1 + b.proofProgress / 100).toFixed(1)}x`;
+      if (bar) bar.style.width = `${b.proofProgress}%`;
+      updateTelemetry();
+      if (b.proofProgress >= 100) {
+        b.isProofing = false;
+        showToast('面团已发酵至 2.0 倍饱满 · 开始割包！');
+        setTimeout(() => enterStep('score'), 480);
+      }
+    } else if (state.step === 'bake' && b.isBaking && b.bakeProgress < 100) {
+      b.bakeProgress = Math.min(100, b.bakeProgress + 22 * dt);
+      const v = document.getElementById('bake-oven-val');
+      const bar = document.getElementById('bake-oven-bar');
+      if (v) v.textContent = `${b.bakeTemp}°C · ${Math.round(b.bakeProgress)}%`;
+      if (bar) bar.style.width = `${b.bakeProgress}%`;
+      updateTelemetry();
+      if (b.bakeProgress >= 100) {
+        b.isBaking = false;
+        sound.stopOvenHum();
+        sound.playOvenDing();
+        sensors.haptic([24, 30, 24]);
+        const diffT = Math.abs((b.bakeTemp || 210) - (state.recipe.targetTemp || 210));
+        state.accuracyScores.push(Math.max(82, 100 - diffT));
+        showToast('叮！金黄酥脆面包新鲜出炉，麦香四溢！');
+        setTimeout(() => enterStep('complete'), 650);
       }
     }
   }

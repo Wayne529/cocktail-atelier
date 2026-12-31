@@ -123,6 +123,7 @@
       <div class="venue-switch" id="venue-switch" role="tablist" aria-label="切换吧台空间">
         <button class="venue-pill active" data-venue="bar" type="button" role="tab" aria-selected="true">微醺酒吧</button>
         <button class="venue-pill" data-venue="cafe" type="button" role="tab" aria-selected="false">手作咖啡厅</button>
+        <button class="venue-pill" data-venue="bakery" type="button" role="tab" aria-selected="false">法式烘焙坊</button>
       </div>
       <div class="menu-fs-actions">
         <button class="bespoke-trigger-pill" id="btn-open-bespoke" type="button" title="输入今日心情，定制专属特调">
@@ -149,6 +150,34 @@
     <div class="cheers-invite-banner hidden" id="cheers-invite-banner">
       <div class="cheers-banner-dot"></div>
       <div class="cheers-banner-text" id="cheers-banner-text"></div>
+    </div>
+
+    <!-- Incoming Friend Drink Order Banner (?order=...) -->
+    <div class="order-invite-banner hidden" id="order-invite-banner">
+      <div class="order-banner-head">
+        <span class="order-banner-pill">好友点单委托</span>
+        <span class="order-banner-from" id="order-banner-from">「好友」向你点了一杯</span>
+      </div>
+      <div class="order-banner-quote" id="order-banner-quote"></div>
+      <div class="order-banner-actions">
+        <button id="btn-order-auto-make" class="btn-primary" style="flex:1.25" type="button">按诉求一键出方并开调</button>
+        <button id="btn-order-diy-make" class="btn-secondary" style="flex:0.85" type="button">自由 DIY 调制</button>
+      </div>
+    </div>
+
+    <!-- Incoming Friend Feedback Card Banner (?fb=...) -->
+    <div class="feedback-received-banner hidden" id="feedback-received-banner">
+      <div class="order-banner-head">
+        <span class="order-banner-pill is-fb">收到品鉴反馈</span>
+        <span class="order-banner-from" id="fb-recv-title">「好友」品鉴了你的特调</span>
+      </div>
+      <div class="fb-recv-stars" id="fb-recv-stars">★★★★★</div>
+      <div class="fb-recv-tags" id="fb-recv-tags"></div>
+      <div class="order-banner-quote" id="fb-recv-comment"></div>
+      <div class="order-banner-actions">
+        <button id="btn-fb-recv-close" class="btn-secondary" style="flex:0.7" type="button">收下好评</button>
+        <button id="btn-fb-recv-again" class="btn-primary" style="flex:1.3" type="button">再给 TA 调一杯</button>
+      </div>
     </div>
 
     <div class="menu-toolbar">
@@ -290,7 +319,8 @@
       </div>
       <div class="bespoke-tabs" id="bespoke-tabs" role="tablist">
         <button class="bespoke-tab active" data-btab="prompt" type="button" role="tab">灵感生成</button>
-        <button class="bespoke-tab" data-btab="diy" type="button" role="tab">自由配方 DIY</button>
+        <button class="bespoke-tab" data-btab="diy" type="button" role="tab">自由 DIY</button>
+        <button class="bespoke-tab" data-btab="order" type="button" role="tab">向好友点一杯</button>
       </div>
       <div class="bespoke-modal-body">
         <div id="bespoke-panel-prompt" class="bespoke-panel">
@@ -341,6 +371,82 @@
             <button id="btn-diy-start" class="btn-primary" style="flex:1.52" type="button">立即开调这杯自定义特调！</button>
           </div>
         </div>
+
+        <div id="bespoke-panel-order" class="bespoke-panel hidden">
+          <div class="order-intro-box">
+            写下你此刻的心情、口味偏好或想喝什么，生成点单链接发给好友——让 TA 化身你的专属调酒师 / 咖啡师为你亲手调制！
+          </div>
+          <label class="field">
+            <span>你的称呼</span>
+            <input id="input-order-name" type="text" maxlength="12" value="我" placeholder="比如：阿伟 / 小林" />
+          </label>
+          <div class="diy-section">
+            <div class="diy-sec-title">想喝哪一类？</div>
+            <div class="diy-method-row" id="order-pref-row">
+              <button class="diy-chip active" data-opref="bar" type="button">微醺鸡尾酒</button>
+              <button class="diy-chip" data-opref="zero" type="button">0% 驾车无酒精</button>
+              <button class="diy-chip" data-opref="cafe" type="button">手作精品咖啡</button>
+            </div>
+          </div>
+          <label class="field">
+            <span>你的诉求 / 此刻心情</span>
+            <textarea id="input-order-prompt" rows="3" maxlength="100" placeholder="例如：刚加完班累瘫了，求好友给我调一杯酸甜带气泡的解解压…"></textarea>
+          </label>
+          <div class="bespoke-presets" id="order-presets"></div>
+          <div class="btn-row">
+            <button id="btn-order-preview" class="btn-secondary" style="flex:0.75" type="button">预览接单效果</button>
+            <button id="btn-order-share" class="btn-primary" style="flex:1.25" type="button">复制点单链接发给好友</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Received Drink Tasting & Feedback Modal (?serve=...) -->
+  <div class="modal-backdrop hidden" id="serve-feedback-modal" role="dialog" aria-modal="true" aria-label="好友端酒送达 · 品鉴反馈">
+    <div class="modal-sheet bespoke-sheet">
+      <div class="modal-header">
+        <div>
+          <h2 class="modal-title" id="serve-modal-title">好友端来一杯特调</h2>
+          <p class="modal-sub" id="serve-modal-sub">请先品尝这杯专属特调，给好友打分并写下你的微醺反馈</p>
+        </div>
+        <button class="close-btn" id="btn-close-serve" type="button" aria-label="关闭">✕</button>
+      </div>
+      <div class="bespoke-modal-body">
+        <div class="serve-drink-card" id="serve-drink-card"></div>
+
+        <div class="serve-sip-row">
+          <button id="btn-serve-sip" class="btn-secondary" type="button">轻抿一口试喝</button>
+          <span class="serve-sip-status" id="serve-sip-status">尚未试喝</span>
+        </div>
+
+        <div class="diy-section">
+          <div class="diy-sec-title">给好友的手艺打几星？</div>
+          <div class="star-rating-row" id="serve-star-row">
+            <button class="star-btn active" data-star="1" type="button">★</button>
+            <button class="star-btn active" data-star="2" type="button">★</button>
+            <button class="star-btn active" data-star="3" type="button">★</button>
+            <button class="star-btn active" data-star="4" type="button">★</button>
+            <button class="star-btn active" data-star="5" type="button">★</button>
+            <span class="star-label" id="serve-star-label">5星 · 封神特调</span>
+          </div>
+        </div>
+
+        <div class="diy-section">
+          <div class="diy-sec-title">品鉴关键词（可多选）</div>
+          <div class="diy-chip-grid" id="serve-tags-grid"></div>
+        </div>
+
+        <label class="field">
+          <span>给好友的品鉴评语</span>
+          <textarea id="input-serve-comment" rows="2" maxlength="80" placeholder="例如：酸甜气泡刚刚好，加班疲惫一扫而空，下次还点你！"></textarea>
+        </label>
+
+        <div class="btn-row">
+          <button id="btn-serve-send-fb" class="btn-primary" style="flex:1.25" type="button">发回品鉴反馈给好友</button>
+          <button id="btn-serve-cheers-back" class="btn-secondary" style="flex:0.85" type="button">回调一杯碰杯</button>
+        </div>
+        <button id="btn-serve-preview-fb" class="mini-link-btn" type="button">预览好友收到的反馈卡片效果</button>
       </div>
     </div>
   </div>
