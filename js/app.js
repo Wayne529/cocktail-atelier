@@ -1065,25 +1065,7 @@ function renderDock() {
   }
 
   // === BARISTA STEP 1: WEIGH COFFEE BEANS (18.0g) ===
-  const b = state.bakery || {};
-  if (state.step === 'mix_dough') {
-    els.telemetryLabel.textContent = '手工称粉和面';
-    els.telemetryValue.textContent = `${Math.round(b.mixProgress || 0)}%`;
-  } else if (state.step === 'knead') {
-    els.telemetryLabel.textContent = '揉面手套膜进度';
-    els.telemetryValue.textContent = `${Math.round(b.kneadProgress || 0)}%`;
-  } else if (state.step === 'proof') {
-    const scale = (1 + ((b.proofProgress || 0) / 100)).toFixed(1);
-    els.telemetryLabel.textContent = '28°C 温暖发酵';
-    els.telemetryValue.textContent = `${scale}x · ${Math.round(b.proofProgress || 0)}%`;
-  } else if (state.step === 'score') {
-    els.telemetryLabel.textContent = '法式割包刀割口';
-    els.telemetryValue.textContent = `${b.scoreCount || 0} / 3 刀`;
-  } else if (state.step === 'bake') {
-    const min = Math.round(((b.bakeProgress || 0) / 100) * (r.targetBakeMin || 18));
-    els.telemetryLabel.textContent = `炉温 ${b.bakeTemp || 210}°C`;
-    els.telemetryValue.textContent = `${min} / ${r.targetBakeMin || 18} min`;
-  } else if (state.step === 'weigh') {
+  if (state.step === 'weigh') {
     const pct = Math.min(100, ((c.beansGrams || 0) / 22) * 100);
     const ready = (c.beansGrams || 0) >= 16.5;
     els.dock.innerHTML = `

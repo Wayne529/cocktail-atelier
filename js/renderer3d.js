@@ -2871,6 +2871,7 @@ export class BarRenderer3D {
   }
 
   update(dt, state) {
+    this._lastDt = dt;
     this.time += dt;
     this.waveAmp *= Math.pow(0.06, dt);
 
@@ -3623,8 +3624,9 @@ export class BarRenderer3D {
       }
     }
 
-    this._updateCoffeeStation(dt, state, streams);
-    this._updateBakeryStation(dt, state);
+    const stepDt = this._lastDt || 0.016;
+    this._updateCoffeeStation(stepDt, state, streams);
+    this._updateBakeryStation(stepDt, state);
     this._setStreams(streams);
   }
 
