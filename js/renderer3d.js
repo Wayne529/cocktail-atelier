@@ -521,21 +521,21 @@ function createMintLeafGeo() {
  */
 const VESSEL_SPECS = {
   rocks: {
-    bottomY: 0.34,
+    bottomY: 0.16,
     topY: 1.84,
     capacity: 112,
     innerR(y) {
-      const t = clamp((y - 0.34) / (1.84 - 0.34), 0, 1);
+      const t = clamp((y - 0.16) / (1.84 - 0.16), 0, 1);
       return 0.61 + (0.71 - 0.61) * t;
     },
     rimR: 0.73,
   },
   highball: {
-    bottomY: 0.30,
+    bottomY: 0.14,
     topY: 2.52,
     capacity: 172,
     innerR(y) {
-      const t = clamp((y - 0.30) / (2.52 - 0.30), 0, 1);
+      const t = clamp((y - 0.14) / (2.52 - 0.14), 0, 1);
       return 0.44 + (0.52 - 0.44) * t;
     },
     rimR: 0.54,
@@ -1156,6 +1156,8 @@ export class BarRenderer3D {
       this.camera.position.set(0, 2.55, 8.25);
       this.camera.lookAt(0, 1.20, 0);
     }
+    this._baseCamPos = this.camera.position.clone();
+    this._baseLookY = aspect >= 1.15 ? 1.36 : 1.20;
     this.camera.updateProjectionMatrix();
     this._fitBackgroundTexture();
   }
@@ -1422,38 +1424,67 @@ export class BarRenderer3D {
     this.fireworksGroup = new THREE.Group();
     this.fireworksGroup.visible = false;
     this.fwShells = [];
-    const fwPalettes = [0xffd87a, 0xff8fab, 0x7dd3fc, 0xfde68a, 0xf9a8d4];
-    for (let s = 0; s < 3; s++) {
+    const fwShellConfigs = [
+      { cx: -2.25, cy: 3.65, cz: -3.2, primary: 0xffd166, secondary: 0xfff3c4, delay: 0.0, period: 2.35 },
+      { cx: 2.15,  cy: 3.85, cz: -3.4, primary: 0xff7597, secondary: 0xffd6e0, delay: 0.45, period: 2.50 },
+      { cx: 0.10,  cy: 4.15, cz: -3.6, primary: 0x67e8f9, secondary: 0xffe082, delay: 0.90, period: 2.65 },
+      { cx: -1.45, cy: 2.65, cz: -2.9, primary: 0xfb923c, secondary: 0xfef08a, delay: 1.35, period: 2.40 },
+      { cx: 1.55,  cy: 2.80, cz: -3.0, primary: 0xc084fc, secondary: 0xf9a8d4, delay: 1.75, period: 2.55 },
+      { cx: -0.35, cy: 3.25, cz: -3.3, primary: 0xfde047, secondary: 0xff8fab, delay: 2.10, period: 2.45 },
+    ];
+    for (let s = 0; s < fwShellConfigs.length; s++) {
+      const cfg = fwShellConfigs[s];
       const particles = [];
-      for (let i = 0; i < 28; i++) {
-        const theta = (i / 28) * Math.PI * 2 + (s * 0.4);
-        const phi = ((i * 7) % 11) / 11 * Math.PI - Math.PI * 0.5;
-        const spd = 0.85 + (i % 4) * 0.32;
+      // Luminous central bloom flash halo on burst ignition
+      const flashMat = new THREE.SpriteMaterial({
+        map: this.orbTex,
+        color: cfg.primary,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const flashSp = new THREE.Sprite(flashMat);
+      flashSp.position.set(cfg.cx, cfg.cy, cfg.cz);
+      this.fireworksGroup.add(flashSp);
+
+      // 42 dual-ring chrysanthemum & weeping-willow sparks
+      for (let i = 0; i < 42; i++) {
+        const isInner = i >= 28;
+        const ringIdx = isInner ? i - 28 : i;
+        const ringCount = isInner ? 14 : 28;
+        const theta = (ringIdx / ringCount) * Math.PI * 2 + s * 0.37;
+        const phi = (((i * 7 + s * 3) % 13) / 13) * Math.PI - Math.PI * 0.5;
+        const spd = isInner ? (0.55 + (i % 3) * 0.16) : (1.25 + (i % 4) * 0.34);
+        const col = isInner ? cfg.secondary : (i % 3 === 0 ? cfg.secondary : cfg.primary);
         const mat = new THREE.SpriteMaterial({
           map: this.orbTex,
-          color: fwPalettes[(s + i) % fwPalettes.length],
+          color: col,
           transparent: true,
           opacity: 0,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
         });
         const sp = new THREE.Sprite(mat);
-        const sz = 0.12 + (i % 3) * 0.06;
-        sp.scale.set(sz, sz, 1);
+        const baseSz = isInner ? (0.14 + (i % 2) * 0.05) : (0.16 + (i % 3) * 0.075);
+        sp.scale.set(baseSz, baseSz, 1);
         this.fireworksGroup.add(sp);
         particles.push({
           sp,
+          baseSz,
+          twinkle: i * 1.9 + s * 4.3,
           vx: Math.cos(theta) * Math.cos(phi) * spd,
           vy: Math.sin(theta) * Math.cos(phi) * spd,
-          vz: Math.sin(phi) * spd * 0.4,
+          vz: Math.sin(phi) * spd * 0.35,
         });
       }
       this.fwShells.push({
-        cx: (s - 1) * 2.15,
-        cy: 2.75 + (s % 2) * 0.65,
-        cz: -2.4 - s * 0.3,
-        age: s * 0.85,
-        period: 2.45,
+        cx: cfg.cx,
+        cy: cfg.cy,
+        cz: cfg.cz,
+        age: cfg.delay,
+        period: cfg.period,
+        flashSp,
         particles,
       });
     }
@@ -1555,6 +1586,7 @@ export class BarRenderer3D {
     }
 
     const glassKey = VESSEL_SPECS[friendData.glass] ? friendData.glass : 'rocks';
+    this.friendGlassType = glassKey;
     const spec = VESSEL_SPECS[glassKey];
     const isStemmed = ['coupe', 'margarita', 'martini', 'copa', 'hurricane', 'poco', 'flute'].includes(glassKey);
     const wall = glassKey === 'rocks' ? 0.042 : glassKey === 'highball' ? 0.036 : 0.028;
@@ -1778,12 +1810,12 @@ export class BarRenderer3D {
     return new THREE.MeshPhysicalMaterial({
       color: 0xeaf4fc,
       transparent: true,
-      opacity: 0.38,
-      roughness: 0.04,
-      metalness: 0.12,
+      opacity: 0.24,
+      roughness: 0.035,
+      metalness: 0.10,
       clearcoat: 1.0,
       clearcoatRoughness: 0.02,
-      envMapIntensity: 2.6,
+      envMapIntensity: 2.4,
       depthWrite: false,
     });
   }
@@ -2916,50 +2948,85 @@ export class BarRenderer3D {
     }
     if (isCheers) {
       const coasterOffsetY = 0.056; // sit cleanly on top of the Blender marble coasters!
+      const S = 0.90;
+      const maxLean = 0.14; // dignified ~8° crystal clink tilt
+      const specL = VESSEL_SPECS[this.friendGlassType || 'rocks'] || VESSEL_SPECS.rocks;
+      const specR = spec;
+      const hContact = Math.min(specL.topY, specR.topY);
+      const rL = (specL.innerR(hContact) || specL.rimR) + 0.045;
+      const rR = (specR.innerR(hContact) || specR.rimR) + 0.045;
+      // Exact geometric rim-to-rim kiss distance at peak tilt (ZERO glass clipping!)
+      const reachL = S * (hContact * Math.sin(maxLean) + rL * Math.cos(maxLean));
+      const reachR = S * (hContact * Math.sin(maxLean) + rR * Math.cos(maxLean));
+      const clinkSepX = (reachL + reachR) * 0.5 + 0.015;
+      const restSepX = Math.max(clinkSepX + 0.24, 1.04);
+
       let lift = 0;
       let lean = 0;
-      let sepX = 0.92;
+      let sepX = restSepX;
       if (this.cheersAnim?.active) {
         this.cheersAnim.t += dt;
         const p = this.cheersAnim.t;
-        // 0..0.48s: lift & glide inward to clink; 0.48..0.68s: gentle kiss/recoil; 0.68..1.35s: settle back gracefully
+        // 0..0.48s: lift & glide inward to exact rim kiss; 0.48..0.66s: gentle recoil; 0.66..1.38s: settle back
         if (p < 0.48) {
           const e = 1 - Math.pow(1 - p / 0.48, 3);
-          lift = e * 0.54;
-          lean = e * 0.24;
-          sepX = 0.92 - e * 0.34;
+          lift = e * 0.44;
+          lean = e * maxLean;
+          sepX = restSepX - e * (restSepX - clinkSepX);
         } else if (p < 0.66) {
+          const contactWorldY = MAT_TOP_Y + coasterOffsetY + 0.44 + S * hContact * Math.cos(maxLean);
           if (!this.cheersAnim.clinked) {
             this.cheersAnim.clinked = true;
-            this.addSplash(0, MAT_TOP_Y + 2.35, 0xfff0c8, 12);
-            this.pulseWave(7);
+            this.addSplash(0, contactWorldY, 0xfff0c8, 12);
+            this.pulseWave(6);
             this.clinkHaloLife = 1.0;
-            if (this.clinkHalo) this.clinkHalo.visible = true;
+            if (this.clinkHalo) {
+              this.clinkHalo.position.set(0, contactWorldY, 0.15);
+              this.clinkHalo.visible = true;
+            }
             if (typeof this.cheersAnim.onClink === 'function') this.cheersAnim.onClink();
           }
           const b = (p - 0.48) / 0.18;
-          lift = 0.54 - b * 0.06;
-          lean = 0.24 - Math.sin(b * Math.PI) * 0.05;
-          sepX = 0.58 + b * 0.08;
+          lift = 0.44 - b * 0.05;
+          lean = maxLean - Math.sin(b * Math.PI) * 0.035;
+          sepX = clinkSepX + b * 0.06;
         } else if (p < 1.38) {
           const r = (p - 0.66) / 0.72;
           const ease = 1 - Math.pow(1 - r, 2);
-          lift = 0.48 * (1 - ease);
-          lean = 0.24 * (1 - ease);
-          sepX = 0.66 + ease * 0.26;
+          lift = 0.39 * (1 - ease);
+          lean = maxLean * (1 - ease);
+          sepX = clinkSepX + 0.06 + ease * (restSepX - clinkSepX - 0.06);
         } else {
           this.cheersAnim.active = false;
         }
       }
       this.friendHeroGroup.position.set(-sepX, MAT_TOP_Y + coasterOffsetY + lift, 0);
+      this.friendHeroGroup.scale.setScalar(S);
       this.friendHeroGroup.rotation.z = -lean;
-      this.friendHeroGroup.rotation.y = Math.sin(this.time * 0.55) * 0.18;
+      this.friendHeroGroup.rotation.y = Math.sin(this.time * 0.55) * 0.14;
 
       this.heroGroup.position.set(sepX, MAT_TOP_Y + coasterOffsetY + lift, 0);
+      this.heroGroup.scale.setScalar(S);
       this.heroGroup.rotation.z = lean;
-      this.heroGroup.rotation.y = -Math.sin(this.time * 0.55) * 0.18;
+      this.heroGroup.rotation.y = -Math.sin(this.time * 0.55) * 0.14;
+
+      // Smoothly pull camera back in Dual-Glass Cheers mode so BOTH glasses, coasters & candles have generous breathing room!
+      const aspect = Math.max(0.42, this.camera.aspect || 0.5);
+      const cheersZ = clamp(2.12 / (Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5)) * aspect), 9.2, 13.4);
+      const cheersY = aspect < 0.8 ? 2.85 : 2.68;
+      this.camera.position.x += (0 - this.camera.position.x) * Math.min(1, dt * 6);
+      this.camera.position.y += (cheersY - this.camera.position.y) * Math.min(1, dt * 6);
+      this.camera.position.z += (cheersZ - this.camera.position.z) * Math.min(1, dt * 6);
+      this.camera.lookAt(0, 1.12, 0);
     } else {
-      if (this.friendHeroGroup) this.friendHeroGroup.visible = false;
+      if (this.friendHeroGroup) {
+        this.friendHeroGroup.visible = false;
+        this.friendHeroGroup.scale.setScalar(1);
+      }
+      if (this._baseCamPos) {
+        this.camera.position.lerp(this._baseCamPos, Math.min(1, dt * 6));
+        this.camera.lookAt(this._baseCamPos.x, this._baseLookY ?? 1.24, 0);
+      }
       const targetHeroX = state.step === 'jigger' ? -0.68 : 0;
       this.heroGroup.position.x += (targetHeroX - this.heroGroup.position.x) * Math.min(1, dt * 8);
       this.heroGroup.position.y = MAT_TOP_Y;
@@ -3050,59 +3117,74 @@ export class BarRenderer3D {
     this.iceGroup.visible = showIce;
     const hasLiq = colors.totalMl > 8;
 
-    // 4a. Integrate gravity, subtle Archimedes buoyancy (ice density 0.92 vs liquid ~1.0), and drag
+    // 4a. Integrate gravity, realistic Archimedes buoyancy (ice density 0.92), and calm rest-damping (zero jitter!)
+    const liqChanged = Math.abs(liqTopY - (this._lastIceLiqY ?? -1)) > 0.004;
+    this._lastIceLiqY = liqTopY;
+    const isStirring = (state.stirVelocity || 0) > 0.08;
+
     for (const cube of this.iceCubes) {
+      if (liqChanged || isStirring) cube.settled = false;
       const half = cube.size * 0.5;
       const submerged01 = hasLiq ? clamp((liqTopY - (cube.y - half)) / cube.size, 0, 1) : 0;
 
-      // Gravity downward (-11.0); submerged ice gets gentle Archimedes lift (+12.1 * sub01)
-      // -> Net upward lift is subtle (~1.1 m/s^2), so ice rises naturally without exaggerated floating!
-      const gravity = -11.0;
-      const buoyancy = submerged01 * 12.15;
-      cube.vy += (gravity + buoyancy) * dt;
+      // Gravity downward (-10.8); submerged ice gets gentle Archimedes lift (+11.75 * sub01)
+      const gravity = -10.8;
+      const buoyancy = submerged01 * 11.75;
+      const netAccY = gravity + buoyancy;
 
-      // Gentle liquid viscous damping when submerged, light air damping when dry
-      const damp = submerged01 > 0.05 ? Math.pow(0.06, dt) : Math.pow(0.55, dt);
-      cube.vx *= damp;
-      cube.vz *= damp;
-      if (submerged01 > 0.05) {
-        cube.vy *= Math.pow(0.08, dt);
+      // Only integrate forces when awake or net vertical acceleration is meaningful
+      if (!cube.settled || Math.abs(netAccY) > 1.2) {
+        cube.vy += netAccY * dt;
       }
 
-      // Silky, dignified bartender tangential swirl during Stir (zero phase-jump whipping!)
-      if (state.stirVelocity > 0.08) {
-        const stir = Math.min(1.0, state.stirVelocity * 0.32);
+      // Strong viscous liquid damping & dry floor friction so ice settles calmly with zero oscillation
+      const horizDamp = submerged01 > 0.05 ? Math.pow(0.015, dt) : Math.pow(0.18, dt);
+      const vertDamp = submerged01 > 0.05 ? Math.pow(0.02, dt) : Math.pow(0.72, dt);
+      cube.vx *= horizDamp;
+      cube.vz *= horizDamp;
+      cube.vy *= vertDamp;
+
+      // Silky, dignified bartender tangential swirl during Stir
+      if (isStirring) {
+        const stir = Math.min(1.0, state.stirVelocity * 0.30);
         const r = Math.hypot(cube.x, cube.z);
         if (r > 0.03) {
           const tx = -cube.z / r;
           const tz = cube.x / r;
-          cube.vx += tx * stir * dt * 1.35;
-          cube.vz += tz * stir * dt * 1.35;
+          cube.vx += tx * stir * dt * 1.25;
+          cube.vz += tz * stir * dt * 1.25;
         }
         const hSpeed = Math.hypot(cube.vx, cube.vz);
-        if (hSpeed > 0.55) {
-          const s = 0.55 / hSpeed;
+        if (hSpeed > 0.52) {
+          const s = 0.52 / hSpeed;
           cube.vx *= s;
           cube.vz *= s;
         }
-        cube.mesh.rotation.y += stir * dt * 0.52;
+        cube.mesh.rotation.y += stir * dt * 0.48;
+      }
+
+      // Velocity sleep deadzone: eliminates micro-jitter when ice has come to rest!
+      if (!isStirring && !liqChanged && Math.hypot(cube.vx, cube.vy, cube.vz) < 0.09) {
+        cube.vx = 0;
+        cube.vy = 0;
+        cube.vz = 0;
+        cube.settled = true;
       }
 
       cube.x += cube.vx * dt;
       cube.y += cube.vy * dt;
       cube.z += cube.vz * dt;
 
-      // Tumble gently while falling; once settled, keep rotation calm & unhurried
+      // Tumble gently while falling; once settled, completely still
       const speed = Math.hypot(cube.vx, cube.vy, cube.vz);
-      if (!cube.settled && speed > 0.25) {
-        cube.mesh.rotation.x += cube.rx * dt * Math.min(0.65, speed * 0.4);
-        cube.mesh.rotation.y += cube.ry * dt * Math.min(0.65, speed * 0.4);
+      if (!cube.settled && speed > 0.30) {
+        cube.mesh.rotation.x += cube.rx * dt * Math.min(0.55, speed * 0.35);
+        cube.mesh.rotation.y += cube.ry * dt * Math.min(0.55, speed * 0.35);
       }
     }
 
-    // 4b. Multi-iteration 3D pairwise cube-to-cube collision + strict curved-glass wall/floor constraints
-    for (let iter = 0; iter < 4; iter++) {
-      // Pairwise physical stacking separation
+    // 4b. Calm 3D pairwise stacking separation (with resting slop to prevent jitter!)
+    for (let iter = 0; iter < 3; iter++) {
       for (let i = 0; i < this.iceCubes.length; i++) {
         const a = this.iceCubes[i];
         for (let j = i + 1; j < this.iceCubes.length; j++) {
@@ -3111,10 +3193,12 @@ export class BarRenderer3D {
           const dy = b.y - a.y;
           const dz = b.z - a.z;
           const distSq = dx * dx + dy * dy + dz * dz;
-          const minDist = (a.size + b.size) * 0.52;
+          const minDist = (a.size + b.size) * 0.51;
           if (distSq < minDist * minDist) {
             const dist = Math.sqrt(distSq) || 0.001;
-            const overlap = (minDist - dist) * 0.5;
+            const rawOverlap = minDist - dist;
+            if (rawOverlap <= 0.008) continue; // resting slop: zero micro-jitter!
+            const overlap = (rawOverlap - 0.008) * 0.38;
             const nx = dx / dist;
             const ny = dy / dist;
             const nz = dz / dist;
@@ -3125,19 +3209,27 @@ export class BarRenderer3D {
             b.y += ny * overlap;
             b.z += nz * overlap;
 
-            // Damp relative velocity along collision normal so stacks stay calm & solid
             const rvx = b.vx - a.vx;
             const rvy = b.vy - a.vy;
             const rvz = b.vz - a.vz;
             const relNorm = rvx * nx + rvy * ny + rvz * nz;
-            if (relNorm < 0) {
-              const impulse = -relNorm * 0.55;
+            if (relNorm < -0.14) {
+              const impulse = -relNorm * 0.42;
               a.vx -= nx * impulse;
               a.vy -= ny * impulse;
               a.vz -= nz * impulse;
               b.vx += nx * impulse;
               b.vy += ny * impulse;
               b.vz += nz * impulse;
+            } else if (relNorm < 0) {
+              // Quietly cancel tiny approach velocity without bouncing
+              const cancel = -relNorm * 0.5;
+              a.vx -= nx * cancel;
+              a.vy -= ny * cancel;
+              a.vz -= nz * cancel;
+              b.vx += nx * cancel;
+              b.vy += ny * cancel;
+              b.vz += nz * cancel;
             }
           }
         }
@@ -3297,14 +3389,23 @@ export class BarRenderer3D {
       for (const sh of this.fwShells) {
         sh.age = (sh.age + dt) % sh.period;
         const p = sh.age / sh.period;
-        const fade = p < 0.12 ? p / 0.12 : Math.max(0, 1 - (p - 0.12) / 0.88);
+        const fade = p < 0.09 ? p / 0.09 : Math.max(0, 1 - Math.pow((p - 0.09) / 0.91, 1.35));
+        if (sh.flashSp) {
+          const fl = p < 0.18 ? Math.sin((p / 0.18) * Math.PI) : 0;
+          sh.flashSp.material.opacity = fl * 0.68;
+          const fsc = 0.8 + p * 7.5;
+          sh.flashSp.scale.set(fsc, fsc, 1);
+        }
         for (const pt of sh.particles) {
-          const drag = 1 - p * 0.42;
+          const drag = 1 - p * 0.46;
           const x = sh.cx + pt.vx * sh.age * drag;
-          const y = sh.cy + pt.vy * sh.age * drag - 0.38 * sh.age * sh.age;
+          const y = sh.cy + pt.vy * sh.age * drag - 0.44 * sh.age * sh.age;
           const z = sh.cz + pt.vz * sh.age;
           pt.sp.position.set(x, y, z);
-          pt.sp.material.opacity = fade * 0.88;
+          const glitter = p > 0.32 ? (0.55 + 0.45 * Math.sin(this.time * 26 + pt.twinkle)) : 1.0;
+          pt.sp.material.opacity = fade * glitter * 0.96;
+          const sc = pt.baseSz * (1.18 - p * 0.42);
+          pt.sp.scale.set(sc, sc, 1);
         }
       }
     }
@@ -4000,7 +4101,9 @@ export class BarRenderer3D {
 
     if (!isCafeStep) {
       this.heroGroup.visible = true;
-      this.heroGroup.scale.setScalar(1);
+      if (state.step !== 'cheers') {
+        this.heroGroup.scale.setScalar(1);
+      }
       return;
     }
 

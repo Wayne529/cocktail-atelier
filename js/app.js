@@ -8,6 +8,7 @@ import { sound } from './audio.js';
 import { BarRenderer3D, BAR_THEMES, SHOWCASE_LIGHTS, DYNAMIC_FX, CHEERS_FESTIVALS } from './renderer3d.js';
 import { SensorManager } from './sensors.js';
 import { generateMomentsPoster } from './poster.js';
+import { generateInviteCardCanvas } from './inviteCard.js';
 
 const POETIC_NOTES = [
   '今晚的月色很温柔，适合自己调一杯微醺。',
@@ -15,7 +16,26 @@ const POETIC_NOTES = [
   '敬自由、敬微风，也敬刚刚好的 45ml。',
   '生活偶尔需要一点酸甜平衡，就像今晚这一杯。',
   '不出门也能拥有的 Speakeasy 深夜小酒馆。',
+  '下班后的黄金一小时，留给冰块撞击水晶杯的声音。',
+  '人间烟火太吵，今晚躲进这一杯慢摇的微醺里。',
+  '不买醉，只买一点刚刚好让心跳慢下来的松弛感。',
+  '把烦恼交给冰块慢慢融化，把好心情留给第一口香气。',
+  '今晚不谈工作，只谈柑橘、杜松子与晚风。',
+  '微醺是成年人最体面的情绪开关。',
+  '月色打烊前，先为自己点亮这一杯琥珀微光。',
+  '快乐很简单：一块老冰、两盎司烈酒、三分钟放空。',
+  '日子总有起落，幸好随时能亲手调一杯甜。',
+  '给忙碌的自己颁一枚深夜微醺勋章。',
+  '风吹过吧台的时候，这一杯刚好醒到最佳温度。',
+  '愿所有未说出口的心事，都化作杯口那一缕橙皮清香。',
+  '今天也辛苦了，敬依然热爱生活的自己。',
 ];
+
+function pickDifferent(list, current) {
+  if (!list || list.length <= 1) return list?.[0] || '';
+  const candidates = list.filter((item) => item !== current);
+  return candidates[Math.floor(Math.random() * candidates.length)] || list[0];
+}
 
 const STEP_LABELS = {
   ice: '1.加冰',
@@ -66,6 +86,8 @@ const els = {
   btnMenuView: document.getElementById('btn-menu-view'),
   menuViewIconList: document.getElementById('menu-view-icon-list'),
   menuViewIconCards: document.getElementById('menu-view-icon-cards'),
+  btnMenuSearchToggle: document.getElementById('btn-menu-search-toggle'),
+  menuSearchBox: document.getElementById('menu-search-box'),
   menuSearchInput: document.getElementById('menu-search-input'),
   btnMenuSearchClear: document.getElementById('btn-menu-search-clear'),
   menuThumbs: document.getElementById('menu-thumbs'),
@@ -101,11 +123,21 @@ const els = {
   cheersModal: document.getElementById('cheers-modal'),
   btnCloseCheers: document.getElementById('btn-close-cheers'),
   cheersSummaryCard: document.getElementById('cheers-summary-card'),
+  cheersDrinkThumb: document.getElementById('cheers-drink-thumb'),
+  cheersFormulaMini: document.getElementById('cheers-formula-mini'),
   inputCheersName: document.getElementById('input-cheers-name'),
   inputCheersMsg: document.getElementById('input-cheers-msg'),
   btnRandomCheersMsg: document.getElementById('btn-random-cheers-msg'),
   btnCopyCheersLink: document.getElementById('btn-copy-cheers-link'),
+  btnCheersCard: document.getElementById('btn-cheers-card'),
   btnPreviewCheers: document.getElementById('btn-preview-cheers'),
+  btnOrderCard: document.getElementById('btn-order-card'),
+  inviteCardModal: document.getElementById('invite-card-modal'),
+  btnCloseInviteCard: document.getElementById('btn-close-invite-card'),
+  inviteCardTitle: document.getElementById('invite-card-title'),
+  inviteCardImg: document.getElementById('invite-card-img'),
+  btnDownloadInviteCard: document.getElementById('btn-download-invite-card'),
+  btnCopyInviteCardUrl: document.getElementById('btn-copy-invite-card-url'),
   btnOpenBespoke: document.getElementById('btn-open-bespoke'),
   bespokeModal: document.getElementById('bespoke-modal'),
   btnCloseBespoke: document.getElementById('btn-close-bespoke'),
@@ -151,6 +183,8 @@ const els = {
   btnServePreviewFb: document.getElementById('btn-serve-preview-fb'),
   inputDiyName: document.getElementById('input-diy-name'),
   diyLiveSummary: document.getElementById('diy-live-summary'),
+  diyPreviewCup: document.getElementById('diy-preview-cup'),
+  btnDiyRandom: document.getElementById('btn-diy-random'),
   diyGlassGrid: document.getElementById('diy-glass-grid'),
   diyMethodRow: document.getElementById('diy-method-row'),
   btnDiyFoam: document.getElementById('btn-diy-foam'),
@@ -655,12 +689,16 @@ function stopJiggerPour() {
   if (btn) btn.classList.remove('holding');
 
   const diff = Math.abs(state.jigger.currentMl - state.jigger.targetMl);
+  const isCitrus = isCitrusSqueezeIngredient(state.jigger.ingredient);
   if (state.jigger.currentMl >= 5) {
     if (diff <= 3.5) {
-      showToast(isCitrusSqueezeIngredient(state.jigger.ingredient) ? '鲜榨完成 · 精准酸度' : 'Perfect Pour · 精准量取');
+      showToast(isCitrus ? '鲜榨完成 · 精准酸度！可注入' : 'Perfect Pour · 精准量取！可注入');
+    } else if (state.jigger.currentMl < state.jigger.targetMl) {
+      const lack = Math.max(1, Math.round(state.jigger.targetMl - state.jigger.currentMl));
+      showToast(`还差约 ${lack}ml，按住「${isCitrus ? '续榨' : '补倒'}」可继续微调`);
     } else if (diff <= 8) {
-      showToast('很接近！可以倾倒入壶');
-    } else if (state.jigger.currentMl > state.jigger.targetMl) {
+      showToast('很接近！可以直接倾倒入杯');
+    } else {
       showToast('稍微多了一点，也可点击重倒');
     }
     renderDock();
@@ -1326,8 +1364,9 @@ function renderDock() {
         ${
           hasLiquid
             ? `
-          <button id="btn-jigger-reset" class="btn-ghost-link" type="button">重倒</button>
-          <button id="btn-jigger-tip" class="btn-primary" type="button">注入${state.activeVessel === 'shaker' ? '摇壶' : '酒杯'} · ${j.currentMl.toFixed(0)}ml</button>
+          <button id="btn-jigger-reset" class="btn-ghost-link" style="flex:0.34;padding:8px 4px;white-space:nowrap" type="button">重倒</button>
+          ${j.currentMl < 59.5 ? `<button id="btn-jigger-pour" class="btn-hold" style="flex:0.88;padding:10px 6px;white-space:nowrap" type="button">${isCitrusSqueezeIngredient(j.ingredient) ? '按住续榨' : '按住补倒'}</button>` : ''}
+          <button id="btn-jigger-tip" class="btn-primary" style="flex:1.08;padding:10px 6px;white-space:nowrap" type="button">注入${state.activeVessel === 'shaker' ? '摇壶' : '酒杯'} · ${j.currentMl.toFixed(0)}ml</button>
         `
             : isCitrusSqueezeIngredient(j.ingredient)
             ? `
@@ -1352,8 +1391,12 @@ function renderDock() {
       pourBtn.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         startJiggerPour();
+        window.addEventListener('pointerup', stopJiggerPour, { once: true });
+        window.addEventListener('pointercancel', stopJiggerPour, { once: true });
       });
-      window.addEventListener('pointerup', stopJiggerPour, { once: true });
+      pourBtn.addEventListener('pointerup', stopJiggerPour);
+      pourBtn.addEventListener('pointerleave', stopJiggerPour);
+      pourBtn.addEventListener('pointercancel', stopJiggerPour);
     }
 
     const tipBtn = document.getElementById('btn-jigger-tip');
@@ -1613,9 +1656,9 @@ function renderDock() {
         <div class="studio-fx-pills" style="grid-template-columns:repeat(5,minmax(0,1fr))">${festPills}</div>
       </div>
       <div class="btn-row">
-        <button id="btn-clink-now" class="btn-primary" style="flex:1.25" type="button">碰杯干杯 · Cheers!</button>
-        <button id="btn-cheers-poster" class="btn-secondary" style="flex:0.82" type="button">干杯海报</button>
-        <button id="btn-cheers-back" class="btn-secondary" style="flex:0.62" type="button">回邀/换杯</button>
+        <button id="btn-clink-now" class="btn-primary" style="flex:1.15;padding:10px 6px;white-space:nowrap" type="button">碰杯 · Cheers!</button>
+        <button id="btn-cheers-poster" class="btn-secondary" style="flex:0.85;padding:10px 6px;white-space:nowrap" type="button">干杯海报</button>
+        <button id="btn-cheers-back" class="btn-secondary" style="flex:0.55;padding:10px 6px;white-space:nowrap" type="button">返回</button>
       </div>
     `;
     els.dock.querySelectorAll('[data-cfest]').forEach((btn) => {
@@ -1669,6 +1712,24 @@ if (els.btnMenuView) {
     try { localStorage.setItem('atelier_menu_view', menuViewMode); } catch (_) {}
     syncMenuViewMode();
     sound.playTap();
+  });
+}
+
+if (els.btnMenuSearchToggle && els.menuSearchBox) {
+  els.btnMenuSearchToggle.addEventListener('click', () => {
+    const willShow = els.menuSearchBox.classList.contains('hidden');
+    els.menuSearchBox.classList.toggle('hidden', !willShow);
+    els.btnMenuSearchToggle.classList.toggle('active', willShow);
+    sound.playTap();
+    if (willShow && els.menuSearchInput) {
+      setTimeout(() => els.menuSearchInput.focus(), 40);
+    } else if (!willShow && menuSearchQuery) {
+      menuSearchQuery = '';
+      if (els.menuSearchInput) els.menuSearchInput.value = '';
+      if (els.btnMenuSearchClear) els.btnMenuSearchClear.classList.add('hidden');
+      menuActiveIdx = 0;
+      renderRecipeList();
+    }
   });
 }
 
@@ -2545,6 +2606,20 @@ const CHEERS_TOASTS = [
   '忙完这一天，各自调一杯敬自由与微风。',
   '隔着屏幕也要碰个杯，干了今晚的微醺！',
   '微醺不独享，调一杯你最爱的跟我碰杯吧！',
+  '今天辛苦啦，云端举杯，敬我们都没被生活打倒！',
+  '好久不见，先隔空碰一杯，下次见面再续杯！',
+  '夜色温柔，缺一个陪我听冰块撞击声的酒友。',
+  '把所有坏情绪都摇碎在冰里，来跟我碰个杯！',
+  '不管明天星期几，今晚先敬快乐和松弛感！',
+  '我这边已经出杯了，就差你的这一声清脆 Cheers！',
+  '跨城也能同桌微醺，快调一杯来跟我干杯吧！',
+  '敬今晚的好天气、好心情，也敬屏幕对面的你。',
+  '不想一个人喝闷酒，快来云端陪我微醺五分钟！',
+  '生活已经够苦了，今晚我们各自调一杯甜的碰杯！',
+  '开车也没关系，调杯 0 度无酒精照样跟我干杯！',
+  '这一杯敬过往不回头，敬未来万事顺意！',
+  '深夜小酒馆已为你留座，调好酒就来碰杯吧。',
+  '干杯不需要理由，想见你的时候就是最好的微醺时刻！',
 ];
 
 function encodeCheersPayload(obj) {
@@ -2617,8 +2692,20 @@ function openCheersInviteModal() {
     els.inputCheersMsg.value = CHEERS_TOASTS[Math.floor(Math.random() * CHEERS_TOASTS.length)];
   }
   if (els.cheersSummaryCard) {
-    const sc = state.scoreData ? `${state.scoreData.rank} · ${state.scoreData.total}分` : '';
-    els.cheersSummaryCard.textContent = `你的特调已就绪：「${state.recipe.name}」（${sc}）。发送邀请链接给好友，TA 调完自己的酒就能与你 3D 双杯碰杯！`;
+    const sc = state.scoreData ? `<strong>${state.scoreData.rank} · ${state.scoreData.total}</strong>` : '';
+    els.cheersSummaryCard.innerHTML = `<span>${state.recipe.name}</span>${sc ? `<span>·</span>${sc}` : ''}`;
+  }
+  if (els.cheersDrinkThumb) {
+    try {
+      const snap = renderer.capturePosterSnapshot(300, 300);
+      els.cheersDrinkThumb.src = snap.toDataURL('image/png');
+    } catch (_) {}
+  }
+  if (els.cheersFormulaMini) {
+    const parts = (state.vesselLayers || [])
+      .filter((l) => l.amount > 0.5)
+      .map((l) => `${INGREDIENTS[l.ingredient]?.name || l.ingredient} ${Math.round(l.amount)}ml`);
+    els.cheersFormulaMini.textContent = parts.length ? parts.join(' · ') : `${state.recipe.en} · ${state.recipe.abvEstimate || ''}`;
   }
   els.cheersModal.classList.remove('hidden');
   sound.playTap();
@@ -2658,10 +2745,102 @@ if (els.cheersModal) {
 }
 if (els.btnRandomCheersMsg) {
   els.btnRandomCheersMsg.addEventListener('click', () => {
-    els.inputCheersMsg.value = CHEERS_TOASTS[Math.floor(Math.random() * CHEERS_TOASTS.length)];
+    els.inputCheersMsg.value = pickDifferent(CHEERS_TOASTS, els.inputCheersMsg.value.trim());
     sound.playTap();
   });
 }
+let latestInviteCardDataUrl = '';
+let latestInviteCardShareText = '';
+
+async function openInviteCardPreview({ mode, from, title, subtitle, formulaLine = '', quote, url, shareText }) {
+  if (!els.inviteCardModal || !els.inviteCardImg) return;
+  sound.playTap();
+  latestInviteCardShareText = shareText || url;
+  if (els.inviteCardTitle) els.inviteCardTitle.textContent = title;
+  showToast('正在生成专属二维码邀请卡...');
+  const snap = mode === 'cheers' ? renderer.capturePosterSnapshot(520, 680) : null;
+  const sampleText = `${title}${subtitle}${formulaLine}${quote}${from}微醺长按扫码专属邀请`;
+  await ensurePosterFonts(sampleText);
+  latestInviteCardDataUrl = await generateInviteCardCanvas({
+    mode,
+    from,
+    title,
+    subtitle,
+    formulaLine,
+    quote,
+    url,
+    stageCanvas: snap,
+  });
+  els.inviteCardImg.src = latestInviteCardDataUrl;
+  els.inviteCardModal.classList.remove('hidden');
+}
+
+if (els.btnCloseInviteCard) {
+  els.btnCloseInviteCard.addEventListener('click', () => els.inviteCardModal.classList.add('hidden'));
+}
+if (els.inviteCardModal) {
+  els.inviteCardModal.addEventListener('click', (e) => {
+    if (e.target === els.inviteCardModal) els.inviteCardModal.classList.add('hidden');
+  });
+}
+if (els.btnDownloadInviteCard) {
+  els.btnDownloadInviteCard.addEventListener('click', () => {
+    if (!latestInviteCardDataUrl) return;
+    const a = document.createElement('a');
+    a.href = latestInviteCardDataUrl;
+    a.download = `LAtelier-Invite-${Date.now()}.png`;
+    a.click();
+    showToast('邀请卡已保存，直接发给微信好友即可扫码！');
+  });
+}
+if (els.btnCopyInviteCardUrl) {
+  els.btnCopyInviteCardUrl.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(latestInviteCardShareText);
+      showToast('邀请链接已复制！');
+    } catch {
+      window.prompt('复制以下链接发送给好友：', latestInviteCardShareText);
+    }
+  });
+}
+if (els.btnCheersCard) {
+  els.btnCheersCard.addEventListener('click', () => {
+    const { url, from, msg } = buildMyCheersInviteUrl();
+    const sc = state.scoreData ? `${state.scoreData.rank} · ${state.scoreData.total}分` : '';
+    const formulaLine = (state.vesselLayers || [])
+      .filter((l) => l.amount > 0.5)
+      .map((l) => `${INGREDIENTS[l.ingredient]?.name || l.ingredient} ${Math.round(l.amount)}ml`)
+      .join(' · ');
+    closeCheersInviteModal();
+    openInviteCardPreview({
+      mode: 'cheers',
+      from,
+      title: '邀你云干杯',
+      subtitle: `${state.recipe.name}${sc ? ` · ${sc}` : ''}`,
+      formulaLine,
+      quote: msg,
+      url,
+      shareText: `「${from}」刚在 L’Atelier 调了一杯【${state.recipe.name}】邀你云干杯：「${msg}」\n${url}`,
+    });
+  });
+}
+if (els.btnOrderCard) {
+  els.btnOrderCard.addEventListener('click', () => {
+    const { url, from, prompt, pref } = buildOrderShareUrl();
+    const prefName = pref === 'cafe' ? '手作精品咖啡' : pref === 'zero' ? '0% 驾车无酒精特调' : '微醺鸡尾酒';
+    closeBespokeModal();
+    openInviteCardPreview({
+      mode: 'order',
+      from,
+      title: '我想喝一杯',
+      subtitle: `向你点单 · ${prefName}`,
+      quote: prompt,
+      url,
+      shareText: `「${from}」向你点了一杯${prefName}：「${prompt}」\n${url}`,
+    });
+  });
+}
+
 if (els.btnCopyCheersLink) {
   els.btnCopyCheersLink.addEventListener('click', async () => {
     const { url, from, msg } = buildMyCheersInviteUrl();
@@ -2756,6 +2935,10 @@ function renderBespokeProposal(promptText, seed = 0) {
     </div>
   `;
   els.bespokeResult.classList.remove('hidden');
+  if (els.btnGenerateBespoke) {
+    els.btnGenerateBespoke.textContent = '按当前输入重新生成';
+    els.btnGenerateBespoke.className = 'btn-secondary';
+  }
 
   const btnReroll = document.getElementById('btn-reroll-bespoke');
   if (btnReroll) {
@@ -2844,18 +3027,148 @@ const diyState = {
   garnishes: new Set(['lime_wheel', 'rosemary']),
 };
 
-function renderDiyBuilder() {
+const DIY_GLASS_PATHS = {
+  rocks: 'M24 22 L76 22 L72 86 Q71 92 64 92 L36 92 Q29 92 28 86 Z',
+  highball: 'M30 14 L70 14 L67 90 Q66 94 61 94 L39 94 Q34 94 33 90 Z',
+  coupe: 'M18 24 Q20 52 50 54 Q80 52 82 24 Z',
+  margarita: 'M16 20 Q20 38 35 42 Q38 52 50 54 Q62 52 65 42 Q80 38 84 20 Z',
+  martini: 'M18 20 L50 58 L82 20 Z',
+  copa: 'M26 18 Q18 46 50 56 Q82 46 74 18 Z',
+  hurricane: 'M28 14 Q22 36 32 54 Q26 70 50 74 Q74 70 68 54 Q78 36 72 14 Z',
+  poco: 'M28 16 Q22 44 36 62 Q50 68 64 62 Q78 44 72 16 Z',
+  flute: 'M35 12 L65 12 L60 66 Q55 72 50 72 Q45 72 40 66 Z',
+};
+
+const DIY_STEM_GLASSES = new Set(['coupe', 'margarita', 'martini', 'copa', 'hurricane', 'poco', 'flute']);
+
+function buildMiniGlassSvg(glassId) {
+  const path = DIY_GLASS_PATHS[glassId] || DIY_GLASS_PATHS.rocks;
+  const hasStem = DIY_STEM_GLASSES.has(glassId);
+  const stemY = glassId === 'hurricane' ? 74 : glassId === 'flute' ? 72 : glassId === 'poco' ? 66 : 54;
+  return `
+    <svg viewBox="0 0 100 104" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="${path}" fill="rgba(255,250,242,0.06)"/>
+      ${hasStem ? `<path d="M50 ${stemY} L50 93 M32 95 L68 95"/>` : ''}
+    </svg>
+  `;
+}
+
+function buildMiniBottleSvg(ing) {
+  const col = ing.hex || '#d8c4a0';
+  const isMixer = ing.category === 'mixer';
+  if (isMixer) {
+    return `
+      <svg class="diy-bottle-svg" viewBox="0 0 40 52" fill="none">
+        <rect x="11" y="10" width="18" height="36" rx="5" fill="${col}" fill-opacity="0.82" stroke="rgba(255,250,240,0.45)" stroke-width="1.5"/>
+        <rect x="14" y="6" width="12" height="4" rx="1.5" fill="rgba(230,218,198,0.75)"/>
+        <rect x="13" y="21" width="14" height="12" rx="2" fill="rgba(18,14,10,0.45)"/>
+        <path d="M16 14 L16 42" stroke="rgba(255,255,255,0.38)" stroke-width="1.6" stroke-linecap="round"/>
+      </svg>
+    `;
+  }
+  return `
+    <svg class="diy-bottle-svg" viewBox="0 0 40 52" fill="none">
+      <path d="M16 5 H24 V14 L29 21 V44 Q29 47 26 47 H14 Q11 47 11 44 V21 L16 14 Z" fill="${col}" fill-opacity="0.86" stroke="rgba(255,250,240,0.48)" stroke-width="1.5"/>
+      <rect x="16" y="4" width="8" height="4" rx="1" fill="#d8b982"/>
+      <rect x="13.5" y="25" width="13" height="13" rx="2" fill="rgba(20,16,12,0.52)"/>
+      <path d="M15 22 L15 43" stroke="rgba(255,255,255,0.36)" stroke-width="1.5" stroke-linecap="round"/>
+    </svg>
+  `;
+}
+
+function renderDiyPreviewCup(pop = false) {
+  if (!els.diyPreviewCup) return;
+  const gId = diyState.glass;
+  const path = DIY_GLASS_PATHS[gId] || DIY_GLASS_PATHS.rocks;
+  const hasStem = DIY_STEM_GLASSES.has(gId);
+  const stemY = gId === 'hurricane' ? 74 : gId === 'flute' ? 72 : gId === 'poco' ? 66 : 54;
+  const bowlTop = gId === 'highball' || gId === 'hurricane' ? 14 : gId === 'flute' ? 12 : 20;
+  const bowlBot = hasStem ? stemY : 90;
+  const bowlH = Math.max(24, bowlBot - bowlTop);
+
+  // Order layers by real physical density (heavy syrups at bottom, light spirits/curacao on top!)
+  const all = [...diyState.jiggerMap.entries(), ...diyState.mixerMap.entries()]
+    .map(([id, ml]) => ({ id, ml, ing: INGREDIENTS[id] }))
+    .filter((x) => x.ing && x.ml > 0)
+    .sort((a, b) => (b.ing.density || 1) - (a.ing.density || 1));
+
+  const totalMl = all.reduce((s, x) => s + x.ml, 0);
+  const fillRatio = Math.min(0.88, totalMl / 165);
+  const liqH = bowlH * fillRatio;
+  const liqTopY = bowlBot - liqH;
+  const hasFizz = all.some((x) => x.ing.carbonated);
+
+  let curY = bowlBot;
+  const layerRects = all.map((item) => {
+    const h = (item.ml / Math.max(1, totalMl)) * liqH;
+    curY -= h;
+    return `<rect x="10" y="${curY.toFixed(1)}" width="80" height="${(h + 1).toFixed(1)}" fill="${item.ing.hex}" fill-opacity="0.88"/>`;
+  }).join('');
+
+  const foamBar = diyState.hasFoam && totalMl > 0
+    ? `<rect x="10" y="${Math.max(bowlTop, liqTopY - 7).toFixed(1)}" width="80" height="9" rx="4" fill="#fbf6ec" fill-opacity="0.94"/>`
+    : '';
+
+  const bubbles = hasFizz && totalMl > 0
+    ? `<g fill="rgba(255,255,255,0.65)"><circle cx="42" cy="${bowlBot - liqH * 0.3}" r="1.4"/><circle cx="56" cy="${bowlBot - liqH * 0.55}" r="1.6"/><circle cx="48" cy="${bowlBot - liqH * 0.78}" r="1.2"/><circle cx="60" cy="${bowlBot - liqH * 0.25}" r="1.1"/></g>`
+    : '';
+
+  const garnishDots = [];
+  if (diyState.garnishes.has('lime_wheel')) {
+    garnishDots.push(`<circle cx="76" cy="${bowlTop + 2}" r="10" fill="#7ca632" stroke="#edf5da" stroke-width="2"/>`);
+  }
+  if (diyState.garnishes.has('cherry')) {
+    garnishDots.push(`<circle cx="56" cy="${Math.max(bowlTop + 2, liqTopY - 2)}" r="6" fill="#b91c1c"/><path d="M56 ${Math.max(bowlTop + 2, liqTopY - 2)} L72 ${bowlTop - 6}" stroke="#d8b982" stroke-width="1.6"/>`);
+  }
+  if (diyState.garnishes.has('mint_sprig') || diyState.garnishes.has('rosemary')) {
+    garnishDots.push(`<ellipse cx="36" cy="${bowlTop + 1}" rx="7" ry="4" transform="rotate(-28 36 ${bowlTop + 1})" fill="#4b8b4f"/><ellipse cx="44" cy="${bowlTop - 3}" rx="6" ry="3.5" transform="rotate(20 44 ${bowlTop - 3})" fill="#6bb06e"/>`);
+  }
+  if (diyState.garnishes.has('orange_twist')) {
+    garnishDots.push(`<path d="M22 ${bowlTop + 4} Q18 ${bowlTop - 8} 32 ${bowlTop - 4}" stroke="#ea8225" stroke-width="3.2" stroke-linecap="round" fill="none"/>`);
+  }
+  if (diyState.garnishes.has('salt_rim')) {
+    garnishDots.push(`<path d="M22 ${bowlTop} L78 ${bowlTop}" stroke="#faf6ee" stroke-width="3" stroke-dasharray="1.5 3.2" stroke-linecap="round"/>`);
+  }
+
+  els.diyPreviewCup.innerHTML = `
+    <svg viewBox="0 0 100 104" fill="none">
+      <defs>
+        <clipPath id="diy-cup-clip"><path d="${path}"/></clipPath>
+      </defs>
+      <g clip-path="url(#diy-cup-clip)">
+        ${layerRects}
+        ${bubbles}
+        ${foamBar}
+      </g>
+      <path d="${path}" stroke="rgba(246,238,224,0.82)" stroke-width="2.4" fill="rgba(255,255,255,0.05)" stroke-linejoin="round"/>
+      ${hasStem ? `<path d="M50 ${stemY} L50 93 M32 95 L68 95" stroke="rgba(246,238,224,0.78)" stroke-width="2.6" stroke-linecap="round"/>` : ''}
+      ${garnishDots.join('')}
+    </svg>
+  `;
+  if (pop) {
+    els.diyPreviewCup.classList.remove('pop');
+    void els.diyPreviewCup.offsetWidth;
+    els.diyPreviewCup.classList.add('pop');
+  }
+}
+
+function renderDiyBuilder(popPreview = false) {
   if (!els.diyGlassGrid) return;
 
-  // 1. Glassware chips
+  // 1. Visual Crystal Glassware Silhouette Shelf
   els.diyGlassGrid.innerHTML = Object.values(GLASSWARE)
-    .map((g) => `<button class="diy-chip ${diyState.glass === g.id ? 'active' : ''}" data-dglass="${g.id}" type="button">${g.name.split(' ')[0]}</button>`)
+    .map((g) => `
+      <button class="diy-glass-tile ${diyState.glass === g.id ? 'active' : ''}" data-dglass="${g.id}" type="button">
+        ${buildMiniGlassSvg(g.id)}
+        <span>${g.name.split(' ')[0].replace('杯', '')}</span>
+      </button>
+    `)
     .join('');
   els.diyGlassGrid.querySelectorAll('[data-dglass]').forEach((btn) => {
     btn.addEventListener('click', () => {
       diyState.glass = btn.dataset.dglass;
       sound.playTap();
-      renderDiyBuilder();
+      renderDiyBuilder(true);
     });
   });
 
@@ -2867,117 +3180,90 @@ function renderDiyBuilder() {
   }
   if (els.btnDiyFoam) els.btnDiyFoam.classList.toggle('active', diyState.hasFoam);
 
-  // 3. Base Spirits / Liqueurs / Citrus chips
+  // 3. Visual Craft Bottle Shelf (Tap to pour +15ml, tap − badge to subtract!)
   els.diyJiggerGrid.innerHTML = DIY_JIGGER_IDS.map((id) => {
     const ing = INGREDIENTS[id];
     if (!ing) return '';
-    const active = diyState.jiggerMap.has(id);
-    return `<button class="diy-chip ${active ? 'active' : ''}" data-dj="${id}" type="button"><i class="diy-dot" style="background:${ing.hex}"></i>${ing.name}</button>`;
+    const ml = diyState.jiggerMap.get(id) || 0;
+    const shortName = ing.name.replace('鲜榨', '').replace('伦敦干', '').replace('纯净', '').replace('冰滴', '');
+    return `
+      <div class="diy-bottle-card ${ml > 0 ? 'active' : ''}" data-dj="${id}" role="button" tabindex="0">
+        ${ml > 0 ? `<button class="diy-bottle-minus" data-dj-dec="${id}" type="button" aria-label="减少">−</button><span class="diy-bottle-badge">${ml}ml</span>` : ''}
+        ${buildMiniBottleSvg(ing)}
+        <span class="diy-bottle-name">${shortName}</span>
+      </div>
+    `;
   }).join('');
-  els.diyJiggerGrid.querySelectorAll('[data-dj]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const id = btn.dataset.dj;
-      if (diyState.jiggerMap.has(id)) diyState.jiggerMap.delete(id);
-      else {
-        const isSpirit = INGREDIENTS[id]?.category === 'spirit';
-        diyState.jiggerMap.set(id, isSpirit ? 45 : 20);
-      }
+  els.diyJiggerGrid.querySelectorAll('[data-dj]').forEach((card) => {
+    card.addEventListener('click', (e) => {
+      if (e.target.closest('[data-dj-dec]')) return;
+      const id = card.dataset.dj;
+      const cur = diyState.jiggerMap.get(id) || 0;
+      const step = INGREDIENTS[id]?.category === 'spirit' ? 15 : 10;
+      const next = cur === 0 ? (INGREDIENTS[id]?.category === 'spirit' ? 30 : 20) : Math.min(60, cur + step);
+      diyState.jiggerMap.set(id, next);
       sound.playTap();
-      renderDiyBuilder();
+      renderDiyBuilder(true);
+    });
+  });
+  els.diyJiggerGrid.querySelectorAll('[data-dj-dec]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const id = btn.dataset.djDec;
+      const cur = diyState.jiggerMap.get(id) || 0;
+      if (cur <= 15) diyState.jiggerMap.delete(id);
+      else diyState.jiggerMap.set(id, cur - 10);
+      sound.playTap();
+      renderDiyBuilder(true);
     });
   });
 
-  // Selected Jigger ml steppers
-  els.diyJiggerSelected.innerHTML = Array.from(diyState.jiggerMap.entries())
-    .map(([id, ml]) => {
-      const ing = INGREDIENTS[id];
-      return `
-        <div class="diy-qty-row">
-          <span>${ing?.name || id}</span>
-          <div class="diy-qty-ctrl">
-            <button class="diy-qty-btn" data-dj-dec="${id}" type="button">−</button>
-            <span class="diy-qty-val">${ml} ml</span>
-            <button class="diy-qty-btn" data-dj-inc="${id}" type="button">+</button>
-          </div>
-        </div>
-      `;
-    })
-    .join('');
-  els.diyJiggerSelected.querySelectorAll('[data-dj-dec]').forEach((b) => {
-    b.addEventListener('click', () => {
-      const id = b.dataset.djDec;
-      const cur = diyState.jiggerMap.get(id) || 15;
-      if (cur <= 10) diyState.jiggerMap.delete(id);
-      else diyState.jiggerMap.set(id, cur - 5);
-      sound.playTap();
-      renderDiyBuilder();
-    });
-  });
-  els.diyJiggerSelected.querySelectorAll('[data-dj-inc]').forEach((b) => {
-    b.addEventListener('click', () => {
-      const id = b.dataset.djInc;
-      const cur = diyState.jiggerMap.get(id) || 15;
-      diyState.jiggerMap.set(id, Math.min(60, cur + 5));
-      sound.playTap();
-      renderDiyBuilder();
-    });
-  });
-
-  // 4. Mixers / Drinks / Milks chips
+  // 4. Visual Mixer / Juice / Milk Shelf (Tap to pour +30ml!)
   els.diyMixerGrid.innerHTML = DIY_MIXER_IDS.map((id) => {
     const ing = INGREDIENTS[id];
     if (!ing) return '';
-    const active = diyState.mixerMap.has(id);
-    return `<button class="diy-chip ${active ? 'active' : ''}" data-dm="${id}" type="button"><i class="diy-dot" style="background:${ing.hex}"></i>${ing.name}</button>`;
+    const ml = diyState.mixerMap.get(id) || 0;
+    const shortName = ing.name.replace('冰镇', '').replace('鲜榨', '').replace('无酒精', '').replace('咖啡师', '').replace('冷萃', '');
+    return `
+      <div class="diy-bottle-card ${ml > 0 ? 'active' : ''}" data-dm="${id}" role="button" tabindex="0">
+        ${ml > 0 ? `<button class="diy-bottle-minus" data-dm-dec="${id}" type="button" aria-label="减少">−</button><span class="diy-bottle-badge">${ml}ml</span>` : ''}
+        ${buildMiniBottleSvg(ing)}
+        <span class="diy-bottle-name">${shortName}</span>
+      </div>
+    `;
   }).join('');
-  els.diyMixerGrid.querySelectorAll('[data-dm]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const id = btn.dataset.dm;
-      if (diyState.mixerMap.has(id)) diyState.mixerMap.delete(id);
-      else diyState.mixerMap.set(id, id === 'grenadine' ? 15 : 80);
+  els.diyMixerGrid.querySelectorAll('[data-dm]').forEach((card) => {
+    card.addEventListener('click', (e) => {
+      if (e.target.closest('[data-dm-dec]')) return;
+      const id = card.dataset.dm;
+      const cur = diyState.mixerMap.get(id) || 0;
+      const initMl = id === 'grenadine' ? 15 : 60;
+      const step = id === 'grenadine' ? 10 : 30;
+      diyState.mixerMap.set(id, cur === 0 ? initMl : Math.min(150, cur + step));
       sound.playTap();
-      renderDiyBuilder();
+      renderDiyBuilder(true);
+    });
+  });
+  els.diyMixerGrid.querySelectorAll('[data-dm-dec]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const id = btn.dataset.dmDec;
+      const cur = diyState.mixerMap.get(id) || 0;
+      if (cur <= 20) diyState.mixerMap.delete(id);
+      else diyState.mixerMap.set(id, cur - 20);
+      sound.playTap();
+      renderDiyBuilder(true);
     });
   });
 
-  els.diyMixerSelected.innerHTML = Array.from(diyState.mixerMap.entries())
-    .map(([id, ml]) => {
-      const ing = INGREDIENTS[id];
-      return `
-        <div class="diy-qty-row">
-          <span>${ing?.name || id}</span>
-          <div class="diy-qty-ctrl">
-            <button class="diy-qty-btn" data-dm-dec="${id}" type="button">−</button>
-            <span class="diy-qty-val">${ml} ml</span>
-            <button class="diy-qty-btn" data-dm-inc="${id}" type="button">+</button>
-          </div>
-        </div>
-      `;
-    })
-    .join('');
-  els.diyMixerSelected.querySelectorAll('[data-dm-dec]').forEach((b) => {
-    b.addEventListener('click', () => {
-      const id = b.dataset.dmDec;
-      const cur = diyState.mixerMap.get(id) || 20;
-      if (cur <= 10) diyState.mixerMap.delete(id);
-      else diyState.mixerMap.set(id, cur - 10);
-      sound.playTap();
-      renderDiyBuilder();
-    });
-  });
-  els.diyMixerSelected.querySelectorAll('[data-dm-inc]').forEach((b) => {
-    b.addEventListener('click', () => {
-      const id = b.dataset.dmInc;
-      const cur = diyState.mixerMap.get(id) || 20;
-      diyState.mixerMap.set(id, Math.min(150, cur + 10));
-      sound.playTap();
-      renderDiyBuilder();
-    });
-  });
-
-  // 5. Garnishes chips
+  // 5. Visual SVG Garnish Tray
   els.diyGarnishGrid.innerHTML = Object.values(GARNISHES)
-    .map((g) => `<button class="diy-chip ${diyState.garnishes.has(g.id) ? 'active' : ''}" data-dg="${g.id}" type="button">${g.name}</button>`)
+    .map((g) => `
+      <button class="diy-garnish-tile ${diyState.garnishes.has(g.id) ? 'active' : ''}" data-dg="${g.id}" type="button">
+        ${g.svg}
+        <span>${g.name.replace('新鲜', '').replace('炙烤', '').replace('酒渍', '')}</span>
+      </button>
+    `)
     .join('');
   els.diyGarnishGrid.querySelectorAll('[data-dg]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -2985,18 +3271,40 @@ function renderDiyBuilder() {
       if (diyState.garnishes.has(id)) diyState.garnishes.delete(id);
       else diyState.garnishes.add(id);
       sound.playTap();
-      renderDiyBuilder();
+      renderDiyBuilder(true);
     });
   });
 
-  // Live Summary (Total ml + ABV% + driving-safe badge)
+  // Live Summary & Animated Live Cup Preview!
   const all = [...diyState.jiggerMap.entries(), ...diyState.mixerMap.entries()];
   const totalMl = all.reduce((s, [, ml]) => s + ml, 0);
   const alcMl = all.reduce((s, [id, ml]) => s + ml * ((INGREDIENTS[id]?.abv || 0) / 100), 0);
   const abv = totalMl > 0 ? Math.round((alcMl / totalMl) * 100) : 0;
   if (els.diyLiveSummary) {
-    els.diyLiveSummary.innerHTML = `<span>已选 ${all.length} 种原料 · 共 ${totalMl} ml</span><strong>${alcMl < 0.01 ? '0.0% 驾车友好' : `预估 ABV ${abv}%`}</strong>`;
+    els.diyLiveSummary.innerHTML = `<span>${totalMl} ml · ${all.length} 种风味</span><strong>${alcMl < 0.01 ? '0.0% 驾车友好' : `ABV ${abv}%`}</strong>`;
   }
+  renderDiyPreviewCup(popPreview);
+}
+
+if (els.btnDiyRandom) {
+  els.btnDiyRandom.addEventListener('click', () => {
+    const glasses = Object.keys(GLASSWARE);
+    const spirits = ['gin', 'white_rum', 'bourbon', 'tequila', 'vodka', 'blue_curacao_syrup'];
+    const accents = ['blue_curacao', 'lime_juice', 'lemon_juice', 'elderflower_syrup', 'campari', 'cointreau'];
+    const mixers = ['tonic_water', 'soda_water', 'orange_juice', 'grenadine', 'ginger_beer', 'hibiscus_tea'];
+    const gIds = Object.keys(GARNISHES);
+    const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+
+    diyState.glass = pick(glasses);
+    diyState.method = pick(['build', 'shake', 'stir']);
+    diyState.hasFoam = diyState.method === 'shake' && Math.random() > 0.45;
+    diyState.jiggerMap = new Map([[pick(spirits), 45], [pick(accents), 20]]);
+    diyState.mixerMap = new Map([[pick(mixers), 80]]);
+    if (Math.random() > 0.5) diyState.mixerMap.set('grenadine', 15);
+    diyState.garnishes = new Set([pick(gIds), pick(gIds)]);
+    sound.playCrystalClink();
+    renderDiyBuilder(true);
+  });
 }
 
 if (els.bespokeTabs) {
@@ -3022,6 +3330,11 @@ const ORDER_PRESETS = [
   '心情有点复杂，想要一杯烈一点、带微苦回甘的深夜酒',
   '下午犯困没精神，求一杯丝绒拉花手作咖啡续命！',
   '想要一杯红蓝或日落渐变的梦幻特调，用来发朋友圈～',
+  '周末彻底放空，来一杯热带海岛风情的小甜水！',
+  '刚刚完成了一个大项目，求一杯有仪式感的庆功特调！',
+  '下雨天有点冷，想要一杯琥珀色暖暖的威士忌风味',
+  '想要一杯薄荷青柠味十足的冰爽特调，越清爽越好！',
+  '不太能喝酒但想微醺一下，帮我配一杯温柔低度果酒～',
 ];
 
 let selectedOrderPref = 'bar'; // 'bar' | 'zero' | 'cafe'
@@ -3861,7 +4174,8 @@ els.shareModal.addEventListener('click', (e) => {
 els.inputBartender.addEventListener('input', refreshPoster);
 els.inputNote.addEventListener('input', refreshPoster);
 els.btnRandomNote.addEventListener('click', () => {
-  els.inputNote.value = POETIC_NOTES[Math.floor(Math.random() * POETIC_NOTES.length)];
+  els.inputNote.value = pickDifferent(POETIC_NOTES, els.inputNote.value.trim());
+  sound.playTap();
   refreshPoster();
 });
 
@@ -4208,6 +4522,18 @@ if ('serviceWorker' in navigator && !['localhost', '127.0.0.1'].includes(window.
     navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
   });
 }
+
+// Prevent default mobile long-press context menus / text selection on buttons & 3D canvas
+window.addEventListener('contextmenu', (e) => {
+  const tag = e.target?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+  e.preventDefault();
+});
+window.addEventListener('selectstart', (e) => {
+  const tag = e.target?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+  e.preventDefault();
+});
 
 // Initialize scene and present the Luxury Cocktail Menu first so the guest chooses their drink!
 startRecipe(RECIPES[0]);

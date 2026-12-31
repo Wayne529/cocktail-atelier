@@ -12,6 +12,12 @@
   <link rel="icon" type="image/svg+xml" href="./assets/icons/favicon.svg" />
   <link rel="apple-touch-icon" sizes="180x180" href="./assets/icons/apple-touch-icon.png" />
   <title>L’Atelier 微醺手记 · 互动调酒馆</title>
+  <meta name="description" content="L’Atelier 微醺手记 — 3D 互动调酒馆、手作拉花咖啡厅与法式烘焙坊，支持双人 3D 云干杯与好友点单" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="L’Atelier 微醺手记 · 邀你云干杯 & 手作特调" />
+  <meta property="og:description" content="3D 亲手调制鸡尾酒、0% 驾车无酒精特调、半自动意式咖啡拉花与法式烘焙，一键邀好友 3D 碰杯！" />
+  <meta property="og:image" content="https://wayne529.github.io/cocktail-atelier/assets/cocktails/whiskey_sour.jpg" />
+  <meta name="twitter:card" content="summary_large_image" />
   <link rel="preconnect" href="https://fonts.loli.net" />
   <link rel="preconnect" href="https://gstatic.loli.net" crossorigin />
   <link href="https://fonts.loli.net/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&family=Noto+Serif+SC:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&family=Ma+Shan+Zheng&family=Long+Cang&display=swap" rel="stylesheet" />
@@ -122,13 +128,19 @@
       </div>
       <div class="venue-switch" id="venue-switch" role="tablist" aria-label="切换吧台空间">
         <button class="venue-pill active" data-venue="bar" type="button" role="tab" aria-selected="true">微醺酒吧</button>
-        <button class="venue-pill" data-venue="cafe" type="button" role="tab" aria-selected="false">手作咖啡厅</button>
-        <button class="venue-pill" data-venue="bakery" type="button" role="tab" aria-selected="false">法式烘焙坊</button>
+        <button class="venue-pill" data-venue="cafe" type="button" role="tab" aria-selected="false">咖啡厅</button>
+        <button class="venue-pill" data-venue="bakery" type="button" role="tab" aria-selected="false">烘焙坊</button>
       </div>
       <div class="menu-fs-actions">
         <button class="bespoke-trigger-pill" id="btn-open-bespoke" type="button" title="输入今日心情，定制专属特调">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Z"/></svg>
-          <span>灵感特调</span>
+          <span>特调</span>
+        </button>
+        <button class="icon-circle" id="btn-menu-search-toggle" type="button" title="搜索配方" aria-label="展开或收起搜索">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="6.5" />
+            <path d="m16 16 4.2 4.2" />
+          </svg>
         </button>
         <button class="icon-circle" id="btn-menu-view" type="button" title="切换列表视图" aria-label="切换列表或画廊视图">
           <svg id="menu-view-icon-list" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round">
@@ -181,7 +193,7 @@
     </div>
 
     <div class="menu-toolbar">
-      <div class="menu-search-box">
+      <div class="menu-search-box hidden" id="menu-search-box">
         <svg class="menu-search-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="11" cy="11" r="6.5" />
           <path d="m16 16 4.2 4.2" />
@@ -274,34 +286,42 @@
     </div>
   </div>
 
-  <!-- Invite a Friend to Cheers Modal -->
+  <!-- Invite a Friend to Cheers Modal (Editorial Quiet-Luxury Invitation Card) -->
   <div class="modal-backdrop hidden" id="cheers-modal" role="dialog" aria-modal="true" aria-label="邀请好友云干杯">
     <div class="modal-sheet cheers-sheet">
-      <div class="modal-header">
-        <div>
-          <h2 class="modal-title">邀友云干杯 · Cheers</h2>
-          <p class="modal-sub">把你刚调好的这杯酒发给 TA，等 TA 也调好一杯就能 3D 碰杯</p>
-        </div>
-        <button class="close-btn" id="btn-close-cheers" type="button" aria-label="关闭">✕</button>
-      </div>
+      <button class="close-btn cheers-float-close" id="btn-close-cheers" type="button" aria-label="关闭">✕</button>
       <div class="cheers-modal-body">
-        <div class="cheers-summary-card" id="cheers-summary-card"></div>
-        <div class="share-inputs">
-          <label class="field">
-            <span>你的称呼</span>
-            <input id="input-cheers-name" type="text" maxlength="12" value="主理人" placeholder="比如：阿伟 / Luna" />
-          </label>
-          <label class="field">
-            <span>干杯祝酒词</span>
-            <div class="note-row">
-              <input id="input-cheers-msg" type="text" maxlength="38" placeholder="写一句邀约干杯的话..." />
-              <button id="btn-random-cheers-msg" class="mini-gold-btn" type="button">换一句</button>
+        <div class="cheers-invite-head">
+          <span class="cheers-eyebrow">INVITATION · CHEERS</span>
+          <h2 class="cheers-editorial-title">邀友云干杯</h2>
+          <div class="cheers-drink-showcase">
+            <img id="cheers-drink-thumb" class="cheers-drink-thumb" alt="我调制的特调" />
+            <div class="cheers-drink-meta">
+              <div class="cheers-summary-card" id="cheers-summary-card"></div>
+              <div class="cheers-formula-mini" id="cheers-formula-mini"></div>
             </div>
+          </div>
+        </div>
+        <div class="cheers-hairline"></div>
+        <div class="cheers-fields">
+          <label class="cheers-field">
+            <span>署名</span>
+            <input id="input-cheers-name" type="text" maxlength="12" value="主理人" placeholder="阿伟 / Luna" />
+          </label>
+          <label class="cheers-field">
+            <div class="cheers-field-top">
+              <span>祝酒词</span>
+              <button id="btn-random-cheers-msg" class="cheers-shuffle-btn" type="button">换一句</button>
+            </div>
+            <input id="input-cheers-msg" type="text" maxlength="38" placeholder="写一句今晚的邀约..." />
           </label>
         </div>
         <div class="cheers-link-actions">
-          <button id="btn-copy-cheers-link" class="btn-primary" type="button">复制干杯邀请链接</button>
-          <button id="btn-preview-cheers" class="btn-secondary" type="button">先体验双杯碰杯</button>
+          <button id="btn-cheers-card" class="btn-primary cheers-cta" type="button">生成二维码邀请卡（发微信）</button>
+          <div class="btn-row" style="width:100%">
+            <button id="btn-copy-cheers-link" class="btn-secondary" style="flex:1;padding:9px 8px;font-size:12px" type="button">复制链接</button>
+            <button id="btn-preview-cheers" class="btn-secondary" style="flex:1;padding:9px 8px;font-size:12px" type="button">体验双杯碰杯</button>
+          </div>
         </div>
       </div>
     </div>
@@ -333,43 +353,55 @@
         </div>
 
         <div id="bespoke-panel-diy" class="bespoke-panel hidden">
-          <div class="diy-top-row">
-            <input id="input-diy-name" type="text" maxlength="16" placeholder="给你的特调起个名字（可选，如：仲夏夜之梦）" />
-            <div class="diy-live-summary" id="diy-live-summary">0 ml · ABV 0.0%</div>
-          </div>
-
-          <div class="diy-section">
-            <div class="diy-sec-title">1. 选择杯型与调制技法</div>
-            <div class="diy-chip-grid" id="diy-glass-grid"></div>
-            <div class="diy-method-row" id="diy-method-row">
-              <button class="diy-chip active" data-dmethod="build" type="button">直调分层 Build</button>
-              <button class="diy-chip" data-dmethod="shake" type="button">摇和冰爽 Shake</button>
-              <button class="diy-chip" data-dmethod="stir" type="button">搅拌顺滑 Stir</button>
-              <button class="diy-chip" id="btn-diy-foam" type="button">绵密泡沫</button>
+          <!-- Live Interactive Visual Cocktail Preview Stage -->
+          <div class="diy-hero-stage">
+            <div class="diy-preview-cup-wrap" id="diy-preview-cup"></div>
+            <div class="diy-hero-meta">
+              <input id="input-diy-name" type="text" maxlength="14" placeholder="点此给特调命名..." />
+              <div class="diy-live-summary" id="diy-live-summary"></div>
+              <div class="diy-hero-quick">
+                <button id="btn-diy-random" class="diy-mini-pill" type="button">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9" cy="9" r="1.1" fill="currentColor"/><circle cx="15" cy="15" r="1.1" fill="currentColor"/><circle cx="15" cy="9" r="1.1" fill="currentColor"/><circle cx="9" cy="15" r="1.1" fill="currentColor"/></svg>
+                  <span>随机灵感</span>
+                </button>
+                <button id="btn-diy-foam" class="diy-mini-pill" type="button">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M5 14a4 4 0 0 1 3-3.8A4.5 4.5 0 0 1 16.5 9 3.5 3.5 0 0 1 19 15H6a2 2 0 0 1-1-1Z"/></svg>
+                  <span>奶泡</span>
+                </button>
+                <button id="btn-diy-reset" class="diy-mini-pill is-ghost" type="button">清空</button>
+              </div>
             </div>
           </div>
 
-          <div class="diy-section">
-            <div class="diy-sec-title">2. 基酒 / 利口酒 / 酸甜基底（可多选，不选烈酒即 0% 无酒精）</div>
-            <div class="diy-chip-grid" id="diy-jigger-grid"></div>
-            <div class="diy-selected-list" id="diy-jigger-selected"></div>
+          <!-- 1. Visual Crystal Glassware Shelf -->
+          <div class="diy-visual-block">
+            <div class="diy-block-head"><span>杯型</span><div class="diy-method-mini" id="diy-method-row">
+              <button class="diy-m-pill active" data-dmethod="build" type="button">分层直调</button>
+              <button class="diy-m-pill" data-dmethod="shake" type="button">摇和冰爽</button>
+              <button class="diy-m-pill" data-dmethod="stir" type="button">搅拌顺滑</button>
+            </div></div>
+            <div class="diy-glass-shelf" id="diy-glass-grid"></div>
           </div>
 
-          <div class="diy-section">
-            <div class="diy-sec-title">3. 软饮 / 气泡水 / 果汁 / 奶底（可多选）</div>
-            <div class="diy-chip-grid" id="diy-mixer-grid"></div>
-            <div class="diy-selected-list" id="diy-mixer-selected"></div>
+          <!-- 2. Visual Craft Bottle Shelf (Tap bottle to pour +ml!) -->
+          <div class="diy-visual-block">
+            <div class="diy-block-head"><span>基酒 & 风味</span><small>轻点瓶身添酒 · 点角标减量</small></div>
+            <div class="diy-bottle-shelf" id="diy-jigger-grid"></div>
           </div>
 
-          <div class="diy-section">
-            <div class="diy-sec-title">4. 装饰搭配（可多选）</div>
-            <div class="diy-chip-grid" id="diy-garnish-grid"></div>
+          <!-- 3. Visual Mixer / Juice / Milk Shelf -->
+          <div class="diy-visual-block">
+            <div class="diy-block-head"><span>软饮 & 奶底</span><small>轻点注饮 · 自动呈现色层</small></div>
+            <div class="diy-bottle-shelf" id="diy-mixer-grid"></div>
           </div>
 
-          <div class="btn-row">
-            <button id="btn-diy-reset" class="btn-secondary" style="flex:0.48" type="button">重置</button>
-            <button id="btn-diy-start" class="btn-primary" style="flex:1.52" type="button">立即开调这杯自定义特调！</button>
+          <!-- 4. Visual SVG Garnish Tray -->
+          <div class="diy-visual-block">
+            <div class="diy-block-head"><span>装饰点缀</span></div>
+            <div class="diy-garnish-tray" id="diy-garnish-grid"></div>
           </div>
+
+          <button id="btn-diy-start" class="btn-primary diy-launch-btn" type="button">开始 3D 亲手调制这杯！</button>
         </div>
 
         <div id="bespoke-panel-order" class="bespoke-panel hidden">
@@ -394,9 +426,10 @@
           </label>
           <div class="bespoke-presets" id="order-presets"></div>
           <div class="btn-row">
-            <button id="btn-order-preview" class="btn-secondary" style="flex:0.75" type="button">预览接单效果</button>
-            <button id="btn-order-share" class="btn-primary" style="flex:1.25" type="button">复制点单链接发给好友</button>
+            <button id="btn-order-card" class="btn-primary" style="flex:1.25" type="button">生成点单邀请卡（含二维码）</button>
+            <button id="btn-order-share" class="btn-secondary" style="flex:0.75" type="button">复制链接</button>
           </div>
+          <button id="btn-order-preview" class="mini-link-btn" type="button">预览好友接单效果 →</button>
         </div>
       </div>
     </div>
@@ -447,6 +480,27 @@
           <button id="btn-serve-cheers-back" class="btn-secondary" style="flex:0.85" type="button">回调一杯碰杯</button>
         </div>
         <button id="btn-serve-preview-fb" class="mini-link-btn" type="button">预览好友收到的反馈卡片效果</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Luxury QR Invitation Card Preview Modal (For WeChat Image Sharing) -->
+  <div class="modal-backdrop hidden" id="invite-card-modal" role="dialog" aria-modal="true" aria-label="专属二维码邀请卡">
+    <div class="modal-sheet cheers-sheet" style="max-width:min(380px,92vw)">
+      <button class="close-btn cheers-float-close" id="btn-close-invite-card" type="button" aria-label="关闭">✕</button>
+      <div class="cheers-modal-body" style="padding:20px 18px 18px;gap:12px">
+        <div class="cheers-invite-head">
+          <span class="cheers-eyebrow">WECHAT INVITATION CARD</span>
+          <h2 class="cheers-editorial-title" id="invite-card-title" style="font-size:18px">专属邀请海报</h2>
+        </div>
+        <div class="poster-preview-wrap" style="padding:4px">
+          <img id="invite-card-img" alt="专属二维码邀请卡" style="width:100%;max-height:56dvh;object-fit:contain;border-radius:12px;display:block" />
+        </div>
+        <div class="btn-row">
+          <button id="btn-download-invite-card" class="btn-primary" style="flex:1.2" type="button">保存邀请卡图片</button>
+          <button id="btn-copy-invite-card-url" class="btn-secondary" style="flex:0.8" type="button">复制链接</button>
+        </div>
+        <p style="margin:0;text-align:center;font-size:11px;color:var(--stone)">长按上方图片也可直接发送给微信好友，扫码即达</p>
       </div>
     </div>
   </div>
